@@ -28,12 +28,24 @@ A small "dynamic island" for **KDE Plasma 6 on Wayland** that shows what your AI
   ```bash
   sudo pacman -S gtk4 gtk4-layer-shell
   ```
-- Rust (stable), `make` and `git` to build:
+- To build from source: Rust (stable), `make` and `git`:
   ```bash
   sudo pacman -S rust make git
   ```
 
 ## Install
+
+### Prebuilt binary (x86_64)
+
+Needs `gtk4` and `gtk4-layer-shell` (above) and glibc 2.39 or newer (Arch, Fedora 40+, Ubuntu 24.04+).
+
+```bash
+curl -LO https://github.com/7zedd7/ai-notch/releases/latest/download/ai-notch-0.1.0-x86_64-linux.tar.gz
+tar -xzf ai-notch-0.1.0-x86_64-linux.tar.gz
+./ai-notch-0.1.0-x86_64-linux/install.sh   # installs to ~/.local, starts the notch, connects the agents
+```
+
+### From source
 
 ```bash
 git clone https://github.com/7zedd7/ai-notch.git
