@@ -68,6 +68,9 @@ pub fn classify_tool(tool: &str) -> Op {
 /// How long a fresh `done` keeps its checkmark flash animating.
 pub const DONE_FLASH: Duration = Duration::from_millis(700);
 
+/// An active session with no pid to check and no event for this long is presumed dead.
+pub const STALE_AFTER: Duration = Duration::from_secs(30 * 60);
+
 /// Declared in ascending urgency so `Ord` gives the priority directly.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, clap::ValueEnum)]
 #[serde(rename_all = "snake_case")]
@@ -151,6 +154,8 @@ pub struct AgentSession {
     pub turn_start: Instant,
     /// Set once the turn stops working (done/error/idle); elapsed freezes there.
     pub turn_end: Option<Instant>,
+    /// When the last event for this session arrived.
+    pub updated: Instant,
 }
 
 impl AgentSession {
@@ -198,6 +203,7 @@ impl Store {
             since: prev.as_ref().filter(|p| p.state == ev.state).map_or(now, |p| p.since),
             turn_start,
             turn_end,
+            updated: now,
             agent: ev.agent,
             state: ev.state,
             tool_name: ev.tool_name,
@@ -228,6 +234,21 @@ impl Store {
         let before = self.sessions.len();
         self.sessions.retain(|_, s| s.pid.is_none_or(&alive));
         self.sessions.len() != before
+    }
+
+    /// Safety net for missed end events: idles active sessions that have no pid (so `prune`
+    /// can't judge them) and have been silent for `STALE_AFTER`. Returns true if any changed.
+    pub fn expire_stale(&mut self, now: Instant) -> bool {
+        let mut changed = false;
+        for s in self.sessions.values_mut() {
+            if s.pid.is_none() && s.state != State::Idle && now.saturating_duration_since(s.updated) >= STALE_AFTER {
+                s.state = State::Idle;
+                s.tool_name = None;
+                s.turn_end.get_or_insert(now);
+                changed = true;
+            }
+        }
+        changed
     }
 
     pub fn animating(&self, now: Instant) -> bool {
@@ -290,6 +311,19 @@ mod tests {
         }
         assert_eq!(State::ToolRunning.op(None), Op::Tool);
         assert_eq!(State::NeedsApproval.op(Some("Bash")), Op::Approval);
+    }
+
+    #[test]
+    fn stale_sessions_without_pid_go_idle() {
+        let mut s = Store::default();
+        let t0 = Instant::now();
+        s.apply(ev("nopid", State::Thinking), t0);
+        s.apply(Event { pid: Some(7), ..ev("haspid", State::ToolRunning) }, t0);
+        assert!(!s.expire_stale(t0 + STALE_AFTER - Duration::from_secs(1)));
+        assert!(s.expire_stale(t0 + STALE_AFTER));
+        assert_eq!(s.sessions["nopid"].state, State::Idle);
+        assert_eq!(s.sessions["haspid"].state, State::ToolRunning, "pid sessions are left to prune()");
+        assert!(!s.expire_stale(t0 + STALE_AFTER * 2), "idempotent");
     }
 
     #[test]

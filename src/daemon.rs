@@ -322,7 +322,11 @@ impl Notch {
         self.pid_timer.set(true);
         let me = self.clone();
         glib::timeout_add_seconds_local(5, move || {
-            if me.store.borrow_mut().prune(pid_alive) {
+            let mut store = me.store.borrow_mut();
+            let pruned = store.prune(pid_alive);
+            let staled = store.expire_stale(Instant::now());
+            drop(store);
+            if pruned || staled {
                 me.render();
             }
             if me.store.borrow().any_active() {
@@ -468,8 +472,9 @@ fn listen(notch: Rc<Notch>) -> Result<(), glib::Error> {
                 Ok((conn, _)) => conn,
                 Err(e) => {
                     // Bail instead of spinning on a persistent error (e.g. EMFILE).
-                    eprintln!("ai-notch: socket accept failed, listener stopped: {e}");
-                    break;
+                    // Exit rather than live on deaf: systemd's Restart=on-failure brings us back.
+                    eprintln!("ai-notch: socket accept failed, exiting so systemd restarts: {e}");
+                    std::process::exit(1);
                 }
             };
             let notch = notch.clone();
@@ -482,7 +487,11 @@ fn listen(notch: Rc<Notch>) -> Result<(), glib::Error> {
                     }
                     match serde_json::from_str::<Event>(&line) {
                         Ok(ev) => notch.ingest(ev),
-                        Err(e) => eprintln!("ai-notch: bad event ({e}): {line}"),
+                        Err(e) => {
+                            let head: String = line.chars().take(200).collect();
+                            let more = if head.len() < line.len() { format!("… ({} bytes)", line.len()) } else { String::new() };
+                            eprintln!("ai-notch: bad event ({e}): {head}{more}");
+                        }
                     }
                 }
                 drop(conn); // keep the connection open until its stream is drained

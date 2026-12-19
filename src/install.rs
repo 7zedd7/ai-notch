@@ -6,7 +6,7 @@ use std::process::ExitCode;
 
 use serde_json::{Map, Value, json};
 
-const CLAUDE_EVENTS: [&str; 8] = [
+const CLAUDE_EVENTS: [&str; 9] = [
     "SessionStart",
     "UserPromptSubmit",
     "PreToolUse",
@@ -15,8 +15,15 @@ const CLAUDE_EVENTS: [&str; 8] = [
     "Notification",
     "Stop",
     "StopFailure",
+    "Interrupt",
 ];
-const CODEX_EVENTS: [&str; 6] = ["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PermissionRequest", "Stop"];
+const CODEX_EVENTS: [&str; 7] =
+    ["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PermissionRequest", "Stop", "Interrupt"];
+
+/// Hook timeout in seconds. Codex caps `Interrupt` at 3s, so keep it short there and in Claude.
+fn timeout(event: &str) -> u32 {
+    if event == "Interrupt" { 3 } else { 5 }
+}
 /// Cursor's native events (after CodeIsland's mapping). Cursor also runs our Claude hooks.
 const CURSOR_EVENTS: [&str; 10] = [
     "beforeSubmitPrompt",
@@ -74,7 +81,7 @@ fn merge_claude(mut settings: Value, command: &str) -> Result<Value, String> {
         let groups = groups.as_array_mut().ok_or(format!("hooks.{event} is not an array"))?;
         // No matcher = all tools / all sources. Sync (not async) keeps Pre/PostToolUse in order;
         // the binary gives up on the socket after 50ms and always exits 0.
-        groups.push(json!({ "hooks": [{ "type": "command", "command": command, "timeout": 5 }] }));
+        groups.push(json!({ "hooks": [{ "type": "command", "command": command, "timeout": timeout(event) }] }));
     }
     Ok(settings)
 }
@@ -126,7 +133,7 @@ fn codex_hooks_json(script: &Path) -> Value {
     let cmd = format!("exec {}", sh_quote(script));
     let hooks: Map<String, Value> = CODEX_EVENTS
         .iter()
-        .map(|e| (e.to_string(), json!([{ "hooks": [{ "type": "command", "command": cmd, "timeout": 5 }] }])))
+        .map(|e| (e.to_string(), json!([{ "hooks": [{ "type": "command", "command": cmd, "timeout": timeout(e) }] }])))
         .collect();
     json!({ "hooks": hooks })
 }
@@ -276,10 +283,11 @@ mod tests {
         assert_eq!(stop[0]["hooks"][0]["command"], "notify-send done");
         assert_eq!(stop[1]["hooks"][0]["command"], CMD);
         for e in CLAUDE_EVENTS {
-            assert_eq!(twice["hooks"][e].as_array().unwrap().last().unwrap()["hooks"][0]["timeout"], 5);
+            assert_eq!(twice["hooks"][e].as_array().unwrap().last().unwrap()["hooks"][0]["timeout"], timeout(e));
         }
         // key order preserved: "model" stays first
         assert!(serde_json::to_string(&twice).unwrap().starts_with("{\"model\""));
+        assert_eq!(twice["hooks"]["Interrupt"][0]["hooks"][0]["timeout"], 3);
     }
 
     #[test]

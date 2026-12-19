@@ -65,6 +65,8 @@ fn map(event: &str, v: &Value) -> Option<(State, Option<String>)> {
             }
         }
         "StopFailure" => State::Error,
+        // Esc/Ctrl+C mid-turn: Claude Code and Codex skip `Stop` then, so this is the only end signal.
+        "Interrupt" => State::Idle,
         _ => return None,
     };
     Some((state, None))
@@ -146,6 +148,7 @@ mod tests {
             Some((State::NeedsApproval, None))
         );
         assert_eq!(st(json!({"hook_event_name":"Notification","notification_type":"idle_prompt"})), None);
+        assert_eq!(st(json!({"hook_event_name":"Interrupt"})), Some((State::Idle, None)));
         assert_eq!(st(json!({"hook_event_name":"FileChanged"})), None);
     }
 
