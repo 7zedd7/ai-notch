@@ -400,6 +400,49 @@ mod tests {
                 }
             }
         });
+        // 3. the repo's social preview (1280×640, one frame)
+        render("preview", (1280, 640), 1, &|cr, _| {
+            let bg = LinearGradient::new(0.0, 0.0, 0.0, 640.0);
+            bg.add_color_stop_rgb(0.0, 0.13, 0.14, 0.17);
+            bg.add_color_stop_rgb(1.0, 0.06, 0.065, 0.08);
+            let _ = cr.set_source(&bg);
+            let _ = cr.paint();
+            // the pill, hanging from the top edge like on screen
+            let k = 3.8;
+            let (px, ph) = ((1280.0 - pw * k) / 2.0, ph * k);
+            rrect(cr, px, -16.0 * k, pw * k, ph + 16.0 * k, 16.0 * k);
+            cr.set_source_rgb(0.067, 0.071, 0.086);
+            let _ = cr.fill_preserve();
+            cr.set_source_rgba(1.0, 1.0, 1.0, 0.09);
+            cr.set_line_width(2.0);
+            let _ = cr.stroke();
+            let states = [(Scene::Work, None), (Scene::Sleep, Some((0.24, 0.81, 0.56))), (Scene::Alert, None), (Scene::Work, None)];
+            let mut x = px + 14.0 * k;
+            for (a, (scene, d)) in agents.into_iter().zip(states) {
+                let sw = slot(a);
+                cr.save().unwrap();
+                cr.translate(x, (ph - 30.0 * k) / 2.0);
+                cr.scale(k, k);
+                draw(cr, sw, 30.0, a, scene, 0.3);
+                if let Some(c) = d {
+                    dot(cr, sw - 3.0, 27.0, c);
+                }
+                cr.restore().unwrap();
+                x += (sw + 8.0) * k;
+            }
+            let centered = |cr: &Context, text: &str, y: f64, size: f64, bold: bool, (r, g, b): Rgb| {
+                let weight = if bold { gtk::cairo::FontWeight::Bold } else { gtk::cairo::FontWeight::Normal };
+                cr.select_font_face("sans-serif", gtk::cairo::FontSlant::Normal, weight);
+                cr.set_font_size(size);
+                let e = cr.text_extents(text).unwrap();
+                cr.move_to((1280.0 - e.width()) / 2.0 - e.x_bearing(), y);
+                cr.set_source_rgb(r, g, b);
+                let _ = cr.show_text(text);
+            };
+            centered(cr, "ai-notch", 370.0, 96.0, true, (0.95, 0.95, 0.97));
+            centered(cr, "A dynamic island for your AI coding agents on KDE Plasma 6 Wayland", 440.0, 32.0, false, (0.72, 0.72, 0.77));
+            centered(cr, "Claude Code  ·  ChatGPT / Codex  ·  Grok Build  ·  Antigravity", 510.0, 26.0, false, (0.50, 0.50, 0.56));
+        });
         eprintln!("wrote frames to {}", dir.display());
     }
 }
