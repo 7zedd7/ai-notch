@@ -1,0 +1,15 @@
+[Unit]
+Description=ai-notch AI agent status notch
+Documentation=file://%h/.config/ai-notch/config.toml
+PartOf=graphical-session.target
+After=graphical-session.target
+Requisite=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/ai-notch daemon
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target

@@ -1,0 +1,360 @@
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, clap::ValueEnum)]
+#[serde(rename_all = "snake_case")]
+#[value(rename_all = "snake_case")]
+pub enum Agent {
+    Claude,
+    Codex,
+    Cursor,
+    Antigravity,
+    /// Generic fallback kept for the CLAUDE.md schema (`emit`/`run` from scripts).
+    Custom,
+}
+
+impl Agent {
+    pub fn label(self) -> &'static str {
+        match self {
+            Agent::Claude => "Claude",
+            Agent::Codex => "Codex",
+            Agent::Cursor => "Cursor",
+            Agent::Antigravity => "Antigravity",
+            Agent::Custom => "Agent",
+        }
+    }
+}
+
+/// What the agent is doing, derived from state + tool name; drives the indicator animation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Op {
+    Idle,
+    Thinking,
+    Command,
+    Change,
+    Read,
+    Search,
+    Web,
+    Delegate,
+    Tool,
+    Approval,
+    Done,
+    Error,
+}
+
+/// Tool-name buckets, after CodeIsland's categories (covers Claude, Codex, Cursor and Antigravity names).
+pub fn classify_tool(tool: &str) -> Op {
+    let n = tool.to_ascii_lowercase().replace('-', "_");
+    let has = |pats: &[&str]| pats.iter().any(|p| n.contains(p));
+    if n.starts_with("mcp") || has(&["webfetch", "websearch", "web_fetch", "web_search", "fetch_url", "read_url", "browser"]) {
+        Op::Web
+    } else if n == "task" || n == "agent" || has(&["subagent", "spawn_agent"]) {
+        Op::Delegate
+    } else if n == "bash" || n == "command" || has(&["shell", "exec_command", "run_command", "execute_command", "terminal", "write_stdin"]) {
+        Op::Command
+    } else if has(&["edit", "write", "apply_patch", "replace", "create_file", "delete_file", "move_file"]) {
+        Op::Change
+    } else if n == "read" || has(&["read_file", "view_file", "list_dir", "notebookread"]) {
+        Op::Read
+    } else if n == "grep" || n == "glob" || n == "find" || n == "ls" || has(&["search"]) {
+        Op::Search
+    } else {
+        Op::Tool
+    }
+}
+
+/// How long a fresh `done` keeps its checkmark flash animating.
+pub const DONE_FLASH: Duration = Duration::from_millis(700);
+
+/// Declared in ascending urgency so `Ord` gives the priority directly.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, clap::ValueEnum)]
+#[serde(rename_all = "snake_case")]
+#[value(rename_all = "snake_case")]
+pub enum State {
+    Idle,
+    Done,
+    Thinking,
+    ToolRunning,
+    Error,
+    NeedsApproval,
+}
+
+impl State {
+    pub fn op(self, tool: Option<&str>) -> Op {
+        match self {
+            State::Idle => Op::Idle,
+            State::Thinking => Op::Thinking,
+            State::ToolRunning => tool.map_or(Op::Tool, classify_tool),
+            State::NeedsApproval => Op::Approval,
+            State::Done => Op::Done,
+            State::Error => Op::Error,
+        }
+    }
+
+    /// The agent is mid-turn (elapsed time is counting).
+    pub fn is_working(self) -> bool {
+        matches!(self, State::Thinking | State::ToolRunning | State::NeedsApproval)
+    }
+
+    pub fn css(self) -> &'static str {
+        match self {
+            State::Idle => "idle",
+            State::Done => "done",
+            State::Thinking => "thinking",
+            State::ToolRunning => "tool_running",
+            State::Error => "error",
+            State::NeedsApproval => "needs_approval",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            State::Idle => "idle",
+            State::Done => "done",
+            State::Thinking => "thinking",
+            State::ToolRunning => "running",
+            State::Error => "error",
+            State::NeedsApproval => "needs approval",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Event {
+    pub agent: Agent,
+    pub session_id: String,
+    pub state: State,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cwd: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pid: Option<u32>,
+    #[serde(default)]
+    pub timestamp: u64,
+}
+
+#[derive(Clone, Debug)]
+pub struct AgentSession {
+    pub agent: Agent,
+    pub session_id: String,
+    pub state: State,
+    pub tool_name: Option<String>,
+    pub cwd: Option<String>,
+    pub pid: Option<u32>,
+    /// Bumped on every update so delayed `done` expiry can tell if it is stale.
+    pub seq: u64,
+    /// When the current state was entered.
+    pub since: Instant,
+    pub turn_start: Instant,
+    /// Set once the turn stops working (done/error/idle); elapsed freezes there.
+    pub turn_end: Option<Instant>,
+}
+
+impl AgentSession {
+    pub fn elapsed(&self, now: Instant) -> Duration {
+        self.turn_end.unwrap_or(now).saturating_duration_since(self.turn_start)
+    }
+
+    /// Needs per-frame redraws: working/error states, or a `done` still flashing.
+    pub fn animating(&self, now: Instant) -> bool {
+        match self.state {
+            State::Idle => false,
+            State::Done => now.saturating_duration_since(self.since) < DONE_FLASH,
+            _ => true,
+        }
+    }
+}
+
+pub fn fmt_elapsed(d: Duration) -> String {
+    let s = d.as_secs();
+    match s {
+        0..60 => format!("{s}s"),
+        60..3600 => format!("{}m{:02}s", s / 60, s % 60),
+        _ => format!("{}h{:02}m", s / 3600, s / 60 % 60),
+    }
+}
+
+#[derive(Default)]
+pub struct Store {
+    pub sessions: HashMap<String, AgentSession>,
+    seq: u64,
+}
+
+impl Store {
+    /// Applies an event and returns the session's new `seq`.
+    pub fn apply(&mut self, ev: Event, now: Instant) -> u64 {
+        self.seq += 1;
+        let prev = self.sessions.remove(&ev.session_id);
+        let working = ev.state.is_working();
+        let (turn_start, turn_end) = match &prev {
+            Some(p) if p.state.is_working() => (p.turn_start, (!working).then_some(now)),
+            Some(p) if !working => (p.turn_start, p.turn_end),
+            _ => (now, (!working).then_some(now)),
+        };
+        let s = AgentSession {
+            since: prev.as_ref().filter(|p| p.state == ev.state).map_or(now, |p| p.since),
+            turn_start,
+            turn_end,
+            agent: ev.agent,
+            state: ev.state,
+            tool_name: ev.tool_name,
+            // Hooks may omit these on some events; keep what we already know.
+            cwd: ev.cwd.or_else(|| prev.as_ref().and_then(|p| p.cwd.clone())),
+            pid: ev.pid.or_else(|| prev.as_ref().and_then(|p| p.pid)),
+            seq: self.seq,
+            session_id: ev.session_id,
+        };
+        self.sessions.insert(s.session_id.clone(), s);
+        self.seq
+    }
+
+    /// `done` -> `idle` if nothing newer arrived for that session since `seq`.
+    pub fn expire_done(&mut self, id: &str, seq: u64) -> bool {
+        match self.sessions.get_mut(id) {
+            Some(s) if s.seq == seq && s.state == State::Done => {
+                s.state = State::Idle;
+                s.tool_name = None;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Drops sessions whose pid is gone. Returns true if anything was removed.
+    pub fn prune(&mut self, alive: impl Fn(u32) -> bool) -> bool {
+        let before = self.sessions.len();
+        self.sessions.retain(|_, s| s.pid.is_none_or(&alive));
+        self.sessions.len() != before
+    }
+
+    pub fn animating(&self, now: Instant) -> bool {
+        self.sessions.values().any(|s| s.animating(now))
+    }
+
+    pub fn any_active(&self) -> bool {
+        self.sessions.values().any(|s| s.state != State::Idle)
+    }
+
+    /// Most urgent first; ties broken by most recent update.
+    pub fn ranked(&self) -> Vec<&AgentSession> {
+        let mut v: Vec<_> = self.sessions.values().collect();
+        v.sort_by(|a, b| b.state.cmp(&a.state).then(b.seq.cmp(&a.seq)));
+        v
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ev(id: &str, state: State) -> Event {
+        Event { agent: Agent::Claude, session_id: id.into(), state, tool_name: None, cwd: None, pid: None, timestamp: 0 }
+    }
+
+    impl Store {
+        fn apply_now(&mut self, e: Event) -> u64 {
+            self.apply(e, Instant::now())
+        }
+    }
+
+    #[test]
+    fn turn_timing_counts_while_working_and_freezes_after() {
+        let mut s = Store::default();
+        let t0 = Instant::now();
+        let at = |ms| t0 + Duration::from_millis(ms);
+        s.apply(ev("a", State::Thinking), at(0));
+        s.apply(ev("a", State::ToolRunning), at(1000));
+        assert_eq!(s.sessions["a"].elapsed(at(3000)), Duration::from_secs(3));
+        assert!(s.animating(at(3000)));
+        s.apply(ev("a", State::Done), at(4000));
+        assert_eq!(s.sessions["a"].elapsed(at(9000)), Duration::from_secs(4));
+        assert!(s.animating(at(4100)) && !s.animating(at(5000)));
+        s.apply(ev("a", State::Thinking), at(10_000)); // new turn
+        assert_eq!(s.sessions["a"].elapsed(at(11_000)), Duration::from_secs(1));
+    }
+
+    #[test]
+    fn tool_classification() {
+        for (t, op) in [
+            ("Bash", Op::Command), ("exec_command", Op::Command), ("run_terminal_cmd", Op::Command), ("Shell", Op::Command),
+            ("Edit", Op::Change), ("Write", Op::Change), ("apply_patch", Op::Change), ("replace_file_content", Op::Change),
+            ("Read", Op::Read), ("view_file", Op::Read), ("read_file", Op::Read),
+            ("Grep", Op::Search), ("Glob", Op::Search), ("grep_search", Op::Search),
+            ("WebFetch", Op::Web), ("mcp__github__search", Op::Web), ("mcp:docs", Op::Web), ("read_url_content", Op::Web),
+            ("Task", Op::Delegate), ("TodoWrite", Op::Change), ("Mystery", Op::Tool),
+        ] {
+            assert_eq!(classify_tool(t), op, "{t}");
+        }
+        assert_eq!(State::ToolRunning.op(None), Op::Tool);
+        assert_eq!(State::NeedsApproval.op(Some("Bash")), Op::Approval);
+    }
+
+    #[test]
+    fn elapsed_format() {
+        assert_eq!(fmt_elapsed(Duration::from_secs(42)), "42s");
+        assert_eq!(fmt_elapsed(Duration::from_secs(185)), "3m05s");
+        assert_eq!(fmt_elapsed(Duration::from_secs(3720)), "1h02m");
+    }
+
+    #[test]
+    fn priority_order() {
+        use State::*;
+        let mut v = vec![Idle, NeedsApproval, Thinking, Done, Error, ToolRunning];
+        v.sort();
+        v.reverse();
+        assert_eq!(v, [NeedsApproval, Error, ToolRunning, Thinking, Done, Idle]);
+    }
+
+    #[test]
+    fn ranked_puts_most_urgent_first() {
+        let mut s = Store::default();
+        s.apply_now(ev("a", State::Thinking));
+        s.apply_now(ev("b", State::NeedsApproval));
+        s.apply_now(ev("c", State::Done));
+        let ids: Vec<_> = s.ranked().iter().map(|x| x.session_id.as_str()).collect();
+        assert_eq!(ids, ["b", "a", "c"]);
+    }
+
+    #[test]
+    fn parses_full_and_minimal_json() {
+        let full: Event = serde_json::from_str(
+            r#"{"agent":"codex","session_id":"s1","state":"needs_approval","tool_name":"Bash","cwd":"/x","pid":42,"timestamp":1734600000}"#,
+        )
+        .unwrap();
+        assert_eq!(full.agent, Agent::Codex);
+        assert_eq!(full.state, State::NeedsApproval);
+        assert_eq!(full.pid, Some(42));
+        let min: Event = serde_json::from_str(r#"{"agent":"claude","session_id":"s","state":"tool_running"}"#).unwrap();
+        assert_eq!(min.state, State::ToolRunning);
+        assert!(serde_json::from_str::<Event>(r#"{"agent":"claude","session_id":"s","state":"bogus"}"#).is_err());
+        // round-trip what `emit` sends
+        assert_eq!(serde_json::from_str::<Event>(&serde_json::to_string(&full).unwrap()).unwrap(), full);
+    }
+
+    #[test]
+    fn done_expires_only_if_not_superseded() {
+        let mut s = Store::default();
+        let seq = s.apply_now(ev("a", State::Done));
+        assert!(s.expire_done("a", seq));
+        assert_eq!(s.sessions["a"].state, State::Idle);
+
+        let old = s.apply_now(ev("a", State::Done));
+        s.apply_now(ev("a", State::Thinking));
+        assert!(!s.expire_done("a", old));
+        assert_eq!(s.sessions["a"].state, State::Thinking);
+    }
+
+    #[test]
+    fn keeps_pid_and_prunes_dead() {
+        let mut s = Store::default();
+        s.apply_now(Event { pid: Some(7), ..ev("a", State::Thinking) });
+        s.apply_now(ev("a", State::ToolRunning));
+        s.apply_now(ev("b", State::Thinking));
+        assert_eq!(s.sessions["a"].pid, Some(7));
+        assert!(s.prune(|pid| pid != 7));
+        assert!(!s.sessions.contains_key("a") && s.sessions.contains_key("b"));
+    }
+}
