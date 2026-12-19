@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, clap::ValueEnum)]
+#[derive(Clone, Copy, Debug, PartialEq, Hash, Eq, Serialize, Deserialize, clap::ValueEnum)]
 #[serde(rename_all = "snake_case")]
 #[value(rename_all = "snake_case")]
 pub enum Agent {
@@ -20,7 +20,7 @@ impl Agent {
         match self {
             Agent::Claude => "Claude",
             Agent::Codex => "ChatGPT", // the desktop app most people run Codex through
-            Agent::Cursor => "Cursor",
+            Agent::Cursor => "Grok Build",
             Agent::Antigravity => "Antigravity",
             Agent::Custom => "Agent",
         }
@@ -124,6 +124,15 @@ impl State {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StripIcon {
+    pub agent: Agent,
+    /// working right now: the mark animates
+    pub live: bool,
+    /// needs the user's eye: approval / error / done (shown as a coloured dot)
+    pub status: Option<State>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Event {
     pub agent: Agent,
@@ -163,11 +172,12 @@ impl AgentSession {
         self.turn_end.unwrap_or(now).saturating_duration_since(self.turn_start)
     }
 
-    /// Needs per-frame redraws: working/error states, or a `done` still flashing.
+    /// Needs per-frame redraws: working / approval, or a `done` / `error` still flashing.
     pub fn animating(&self, now: Instant) -> bool {
         match self.state {
             State::Idle => false,
-            State::Done => now.saturating_duration_since(self.since) < DONE_FLASH,
+            // brief flash, then a still frame: both stay on screen until dealt with
+            State::Done | State::Error => now.saturating_duration_since(self.since) < DONE_FLASH,
             _ => true,
         }
     }
@@ -217,16 +227,15 @@ impl Store {
         self.seq
     }
 
-    /// `done` -> `idle` if nothing newer arrived for that session since `seq`.
-    pub fn expire_done(&mut self, id: &str, seq: u64) -> bool {
-        match self.sessions.get_mut(id) {
-            Some(s) if s.seq == seq && s.state == State::Done => {
-                s.state = State::Idle;
-                s.tool_name = None;
-                true
-            }
-            _ => false,
+    /// The user has seen the results: every sticky `done` -> `idle`. Returns true if any changed.
+    pub fn acknowledge(&mut self) -> bool {
+        let mut changed = false;
+        for s in self.sessions.values_mut().filter(|s| s.state == State::Done) {
+            s.state = State::Idle;
+            s.tool_name = None;
+            changed = true;
         }
+        changed
     }
 
     /// Drops sessions whose pid is gone. Returns true if anything was removed.
@@ -241,7 +250,7 @@ impl Store {
     pub fn expire_stale(&mut self, now: Instant) -> bool {
         let mut changed = false;
         for s in self.sessions.values_mut() {
-            if s.pid.is_none() && s.state != State::Idle && now.saturating_duration_since(s.updated) >= STALE_AFTER {
+            if s.pid.is_none() && !matches!(s.state, State::Idle | State::Done) && now.saturating_duration_since(s.updated) >= STALE_AFTER {
                 s.state = State::Idle;
                 s.tool_name = None;
                 s.turn_end.get_or_insert(now);
@@ -255,8 +264,38 @@ impl Store {
         self.sessions.values().any(|s| s.animating(now))
     }
 
-    pub fn any_active(&self) -> bool {
-        self.sessions.values().any(|s| s.state != State::Idle)
+    /// Removes every session of a process that exited. Returns true if any was removed.
+    pub fn remove_pid(&mut self, pid: u32) -> bool {
+        let before = self.sessions.len();
+        self.sessions.retain(|_, s| s.pid != Some(pid));
+        self.sessions.len() != before
+    }
+
+    /// One compact-pill icon per present agent, in a fixed order so icons never jump around.
+    /// Present = its app is open (`open`), it has a non-idle session, or a session whose
+    /// process is still running (exited processes are removed via `remove_pid`).
+    pub fn strip(&self, open: impl Fn(Agent) -> bool) -> Vec<StripIcon> {
+        [Agent::Claude, Agent::Codex, Agent::Cursor, Agent::Antigravity, Agent::Custom]
+            .into_iter()
+            .filter_map(|agent| {
+                let mine = || self.sessions.values().filter(move |s| s.agent == agent);
+                let present = open(agent) || mine().any(|s| s.state != State::Idle || s.pid.is_some());
+                present.then(|| StripIcon {
+                    agent,
+                    live: mine().any(|s| matches!(s.state, State::Thinking | State::ToolRunning)),
+                    // most urgent thing waiting for the user (Ord: approval > error > done)
+                    status: mine()
+                        .map(|s| s.state)
+                        .filter(|st| matches!(st, State::NeedsApproval | State::Error | State::Done))
+                        .max(),
+                })
+            })
+            .collect()
+    }
+
+    /// Mid-turn or errored: the only states that need liveness checks (done waits for the user).
+    pub fn any_running(&self) -> bool {
+        self.sessions.values().any(|s| s.state.is_working() || s.state == State::Error)
     }
 
     /// Most urgent first; ties broken by most recent update.
@@ -369,16 +408,47 @@ mod tests {
     }
 
     #[test]
-    fn done_expires_only_if_not_superseded() {
+    fn strip_shows_present_agents_in_fixed_order() {
         let mut s = Store::default();
-        let seq = s.apply_now(ev("a", State::Done));
-        assert!(s.expire_done("a", seq));
-        assert_eq!(s.sessions["a"].state, State::Idle);
+        let mut e = ev("cur", State::Idle);
+        e.agent = Agent::Cursor;
+        e.pid = Some(42);
+        s.apply_now(e); // idle but its process runs: present, static
+        let mut e = ev("gpt-old", State::Idle);
+        e.agent = Agent::Codex;
+        s.apply_now(e); // idle, no pid (log-watched): present only while the app is open
+        s.apply_now(ev("cl", State::ToolRunning));
+        s.apply_now(ev("cl2", State::Done));
+        let icons = s.strip(|_| false);
+        let agents: Vec<_> = icons.iter().map(|i| i.agent).collect();
+        assert_eq!(agents, [Agent::Claude, Agent::Cursor]);
+        assert!(icons[0].live && icons[0].status == Some(State::Done));
+        assert!(!icons[1].live && icons[1].status.is_none());
+        assert_eq!(s.strip(|a| a == Agent::Codex)[1].agent, Agent::Codex);
+        assert!(s.remove_pid(42));
+        assert_eq!(s.strip(|_| false).len(), 1);
+        s.apply_now(ev("cl3", State::NeedsApproval));
+        assert_eq!(s.strip(|_| false)[0].status, Some(State::NeedsApproval));
+    }
 
-        let old = s.apply_now(ev("a", State::Done));
+    #[test]
+    fn done_sticks_until_acknowledged() {
+        let mut s = Store::default();
+        s.apply_now(ev("a", State::Done));
+        s.apply_now(ev("b", State::Thinking));
+        s.expire_stale(Instant::now() + STALE_AFTER * 2); // idles the silent "b", never a done
+        assert_eq!(s.sessions["a"].state, State::Done);
+        assert!(s.acknowledge());
+        assert_eq!(s.sessions["a"].state, State::Idle);
+        assert!(!s.acknowledge());
+        // a new prompt replaces done without any acknowledgement
+        s.apply_now(ev("a", State::Done));
         s.apply_now(ev("a", State::Thinking));
-        assert!(!s.expire_done("a", old));
         assert_eq!(s.sessions["a"].state, State::Thinking);
+        // done alone needs no liveness timer
+        let mut d = Store::default();
+        d.apply_now(ev("a", State::Done));
+        assert!(!d.any_running());
     }
 
     #[test]

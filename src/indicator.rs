@@ -2,7 +2,7 @@
 //! Pure functions of (what, time): no timers or state here.
 use std::f64::consts::{PI, TAU};
 
-use gtk::cairo::{Context, LineCap, LineJoin, LinearGradient};
+use gtk::cairo::{Context, LineCap, LineJoin};
 
 use crate::state::{Agent, Op};
 
@@ -194,91 +194,3 @@ pub fn draw_op(cr: &Context, w: f64, h: f64, op: Op, agent: Agent, t: f64, in_st
     }
 }
 
-/// Minimal vector brand marks, drawn centered in a `size`-px square.
-pub fn draw_icon(cr: &Context, w: f64, h: f64, agent: Agent) {
-    let s = w.min(h);
-    let (cx, cy) = (w / 2.0, h / 2.0);
-    match agent {
-        Agent::Claude => {
-            // terracotta starburst: 10 rays, alternating lengths
-            src(cr, agent_color(agent), 1.0);
-            round_stroke(cr, s * 0.12);
-            for i in 0..10 {
-                let a = i as f64 * TAU / 10.0 - PI / 2.0;
-                let r1 = s * if i % 2 == 0 { 0.46 } else { 0.36 };
-                cr.move_to(cx + s * 0.07 * a.cos(), cy + s * 0.07 * a.sin());
-                cr.line_to(cx + r1 * a.cos(), cy + r1 * a.sin());
-            }
-            let _ = cr.stroke();
-        }
-        Agent::Codex => {
-            // six-petal knot from three interlaced loops
-            src(cr, agent_color(agent), 1.0);
-            cr.set_line_width(s * 0.09);
-            for i in 0..3 {
-                cr.save().ok();
-                cr.translate(cx, cy);
-                cr.rotate(i as f64 * PI / 3.0);
-                cr.scale(1.0, 0.42);
-                cr.arc(0.0, 0.0, s * 0.42, 0.0, TAU);
-                cr.restore().ok();
-                let _ = cr.stroke();
-            }
-        }
-        Agent::Cursor => {
-            // faceted hexagon gem with a diagonal highlight
-            let (rx, ry) = (s * 0.42, s * 0.47);
-            let p = [
-                (cx, cy - ry),
-                (cx + rx, cy - ry * 0.5),
-                (cx + rx, cy + ry * 0.5),
-                (cx, cy + ry),
-                (cx - rx, cy + ry * 0.5),
-                (cx - rx, cy - ry * 0.5),
-            ];
-            src(cr, (0.55, 0.55, 0.58), 1.0);
-            cr.move_to(p[0].0, p[0].1);
-            for q in &p[1..] {
-                cr.line_to(q.0, q.1);
-            }
-            cr.close_path();
-            let _ = cr.fill();
-            src(cr, (0.90, 0.90, 0.92), 1.0);
-            cr.move_to(p[0].0, p[0].1);
-            cr.line_to(p[1].0, p[1].1);
-            cr.line_to(p[2].0, p[2].1);
-            cr.line_to(cx, cy);
-            cr.close_path();
-            let _ = cr.fill();
-            src(cr, (1.0, 1.0, 1.0), 1.0);
-            round_stroke(cr, s * 0.08);
-            cr.move_to(p[5].0 + s * 0.06, p[5].1 + s * 0.04);
-            cr.line_to(cx, cy);
-            cr.line_to(p[3].0, p[3].1 - s * 0.06);
-            let _ = cr.stroke();
-        }
-        Agent::Antigravity => {
-            // smooth pointed arch (rising off the baseline) with a four-colour sweep
-            let (l, r) = (cx - s * 0.40, cx + s * 0.40);
-            let (base, apex) = (cy + s * 0.38, cy - s * 0.40);
-            let g = LinearGradient::new(l, 0.0, r, 0.0);
-            g.add_color_stop_rgb(0.00, 0.26, 0.52, 0.96); // blue
-            g.add_color_stop_rgb(0.40, 0.92, 0.26, 0.21); // red
-            g.add_color_stop_rgb(0.70, 0.98, 0.74, 0.02); // yellow
-            g.add_color_stop_rgb(1.00, 0.20, 0.66, 0.33); // green
-            let _ = cr.set_source(&g);
-            round_stroke(cr, s * 0.17);
-            cr.move_to(l, base);
-            cr.curve_to(l + s * 0.05, cy - s * 0.02, cx - s * 0.17, apex, cx, apex);
-            cr.curve_to(cx + s * 0.17, apex, r - s * 0.05, cy - s * 0.02, r, base);
-            let _ = cr.stroke();
-        }
-        Agent::Custom => {
-            src(cr, agent_color(agent), 1.0);
-            cr.set_line_width(s * 0.12);
-            cr.arc(cx, cy, s * 0.36, 0.0, TAU);
-            let _ = cr.stroke();
-            circle(cr, agent_color(agent), 1.0, cx, cy, s * 0.12);
-        }
-    }
-}

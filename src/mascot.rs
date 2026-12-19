@@ -1,0 +1,336 @@
+//! Agent icons. Claude (and ChatGPT, when the ChatGPT app has a pet downloaded) are animated
+//! sprite-sheet pets (see `pet.rs`); the rest are vector marks animated with cairo:
+//! Grok Build's (Cursor's) cube, Antigravity's rainbow arch, a terminal-faced bot for ChatGPT without a pet.
+use std::f64::consts::{PI, TAU};
+
+use gtk::cairo::{Context, LinearGradient};
+
+use crate::pet;
+use crate::state::Agent;
+
+type Rgb = (f64, f64, f64);
+
+/// Which scene a mascot plays.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Scene {
+    /// idle / done / error: one still frame (the notch never ticks while idle)
+    Sleep,
+    /// thinking / running a tool
+    Work,
+    /// waiting for the user's approval
+    Alert,
+}
+
+const BANG: Rgb = (1.0, 0.45, 0.10);
+
+/// Vertical offset (fraction of the icon) for the scene: a work bob, or two quick hops then a rest.
+fn hop(scene: Scene, t: f64, bob: f64) -> f64 {
+    match scene {
+        Scene::Sleep => 0.0,
+        Scene::Work => (t * TAU / 1.2).sin() * bob,
+        Scene::Alert => {
+            let p = (t % 1.6) / 1.6;
+            if p < 0.5 { -0.14 * (p / 0.5 * TAU).sin().abs() } else { 0.0 }
+        }
+    }
+}
+
+/// Draws `agent`'s icon playing `scene` at time `t` (seconds) into a w×h area.
+pub fn draw(cr: &Context, w: f64, h: f64, agent: Agent, scene: Scene, t: f64) {
+    if let Some(p) = pet::get(agent) {
+        return p.draw(cr, w, h, scene, t);
+    }
+    let s = w.min(h);
+    cr.save().ok();
+    // a unit square, centred; marks draw in 0..1
+    cr.translate((w - s) / 2.0, (h - s) / 2.0);
+    cr.scale(s, s);
+    let t = if scene == Scene::Sleep { 0.0 } else { t };
+    match agent {
+        Agent::Cursor => cube(cr, scene, t),
+        Agent::Antigravity => arch(cr, scene, t),
+        Agent::Codex => bot(cr, scene, t),
+        Agent::Claude | Agent::Custom => ring(cr, agent, scene, t),
+    }
+    if scene == Scene::Alert && (t % 1.6) / 1.6 < 0.75 {
+        cr.set_source_rgb(BANG.0, BANG.1, BANG.2);
+        cr.rectangle(0.88, 0.0, 0.1, 0.24);
+        cr.rectangle(0.88, 0.31, 0.1, 0.1);
+        let _ = cr.fill();
+    }
+    cr.restore().ok();
+}
+
+// ━━━━━━ Grok Build (a Cursor build on Linux): the hexagonal cube with its arrow facet ━━━━━━
+
+fn poly(cr: &Context, pts: &[(f64, f64)]) {
+    cr.move_to(pts[0].0, pts[0].1);
+    for p in &pts[1..] {
+        cr.line_to(p.0, p.1);
+    }
+    cr.close_path();
+}
+
+fn cube(cr: &Context, scene: Scene, t: f64) {
+    let dy = hop(scene, t, 0.04);
+    // working: the cube rocks a little, like it is being nudged by the pointer
+    let tilt = if scene == Scene::Work { (t * TAU / 1.2).sin() * 0.12 } else { 0.0 };
+    cr.save().ok();
+    cr.translate(0.5, 0.5 + dy);
+    cr.rotate(tilt);
+    cr.scale(0.82, 0.82);
+    cr.translate(-0.5, -0.5);
+    // inverted for the dark notch: a light cube with a dark facet
+    let shell = if scene == Scene::Sleep { 0.70 } else { 0.94 };
+    let hex = [(0.5, 0.047), (0.919, 0.279), (0.919, 0.733), (0.5, 0.965), (0.081, 0.733), (0.081, 0.279)];
+    poly(cr, &hex);
+    cr.set_source_rgb(shell, shell, shell);
+    cr.set_line_join(gtk::cairo::LineJoin::Round);
+    cr.set_line_width(0.08);
+    let _ = cr.fill_preserve();
+    let _ = cr.stroke();
+    let facet = [(0.157, 0.285), (0.843, 0.279), (0.512, 0.884), (0.479, 0.884), (0.479, 0.471)];
+    poly(cr, &facet);
+    cr.set_source_rgb(0.067, 0.071, 0.086); // pill colour
+    cr.set_line_width(0.03);
+    let _ = cr.fill_preserve();
+    let _ = cr.stroke();
+    if scene == Scene::Work {
+        // a highlight sweeping across the facet
+        let p = (t % 1.4) / 1.4;
+        let x = -0.2 + p * 1.4;
+        poly(cr, &facet);
+        cr.clip();
+        let g = LinearGradient::new(x - 0.18, 0.0, x + 0.18, 0.0);
+        g.add_color_stop_rgba(0.0, 0.55, 0.75, 1.0, 0.0);
+        g.add_color_stop_rgba(0.5, 0.55, 0.75, 1.0, 0.75);
+        g.add_color_stop_rgba(1.0, 0.55, 0.75, 1.0, 0.0);
+        let _ = cr.set_source(&g);
+        let _ = cr.paint();
+    }
+    cr.restore().ok();
+}
+
+// ━━━━━━ Antigravity: the rainbow arch, its colours flowing while it works ━━━━━━
+
+fn arch_path(cr: &Context) {
+    let k = 1.0 / 500.0;
+    let c = |cr: &Context, a: [f64; 6]| cr.curve_to(a[0] * k, a[1] * k, a[2] * k, a[3] * k, a[4] * k, a[5] * k);
+    cr.move_to(8.0 * k, 440.0 * k);
+    c(cr, [95.0, 370.0, 140.0, 18.0, 250.0, 18.0]);
+    c(cr, [360.0, 18.0, 405.0, 370.0, 492.0, 440.0]);
+    c(cr, [505.0, 452.0, 488.0, 480.0, 455.0, 470.0]);
+    c(cr, [395.0, 450.0, 335.0, 268.0, 250.0, 268.0]);
+    c(cr, [165.0, 268.0, 105.0, 450.0, 45.0, 470.0]);
+    c(cr, [12.0, 480.0, -5.0, 452.0, 8.0, 440.0]);
+    cr.close_path();
+}
+
+fn arch(cr: &Context, scene: Scene, t: f64) {
+    let dy = hop(scene, t, 0.0);
+    let dim = if scene == Scene::Sleep { 0.6 } else { 1.0 };
+    cr.save().ok();
+    cr.translate(0.0, 0.02 + dy);
+    arch_path(cr);
+    cr.clip();
+    cr.set_source_rgb(0.26 * dim, 0.53 * dim, 0.98 * dim);
+    let _ = cr.paint();
+    // the warm band across the top; while working the rainbow streams sideways through it
+    // (one full cycle every 1.6 s), so the colours visibly flow over the arch
+    let shift = if scene == Scene::Work { (t / 1.6).fract() * 1.2 } else { 0.0 };
+    let hue = LinearGradient::new(0.2 - shift, 0.0, 1.4 - shift, 0.0);
+    hue.set_extend(gtk::cairo::Extend::Repeat);
+    let band = [(0.36, 0.78, 0.38), (0.86, 0.72, 0.28), (0.95, 0.36, 0.30), (0.62, 0.42, 0.82), (0.30, 0.60, 1.0)];
+    for (k, (r, g, b)) in band.iter().chain(band.first()).enumerate() {
+        hue.add_color_stop_rgb(k as f64 / band.len() as f64, r * dim, g * dim, b * dim);
+    }
+    let fade = LinearGradient::new(0.0, 0.05, 0.0, 0.62);
+    fade.add_color_stop_rgba(0.0, 0.0, 0.0, 0.0, 1.0);
+    fade.add_color_stop_rgba(0.4, 0.0, 0.0, 0.0, 0.85);
+    fade.add_color_stop_rgba(1.0, 0.0, 0.0, 0.0, 0.0);
+    let _ = cr.set_source(&hue);
+    let _ = cr.mask(&fade);
+    // feet fade to a pale blue
+    for x in [0.0, 1.0] {
+        let g = gtk::cairo::RadialGradient::new(x, 0.97, 0.0, x, 0.97, 0.22);
+        g.add_color_stop_rgba(0.0, 0.85 * dim, 0.91 * dim, 1.0 * dim, 0.95);
+        g.add_color_stop_rgba(1.0, 0.85 * dim, 0.91 * dim, 1.0 * dim, 0.0);
+        let _ = cr.set_source(&g);
+        let _ = cr.paint();
+    }
+    cr.restore().ok();
+}
+
+// ━━━━━━ ChatGPT without a pet: a little blue bot with a terminal face ━━━━━━
+
+fn rrect(cr: &Context, x: f64, y: f64, w: f64, h: f64, r: f64) {
+    cr.new_sub_path();
+    cr.arc(x + w - r, y + r, r, -PI / 2.0, 0.0);
+    cr.arc(x + w - r, y + h - r, r, 0.0, PI / 2.0);
+    cr.arc(x + r, y + h - r, r, PI / 2.0, PI);
+    cr.arc(x + r, y + r, r, PI, 1.5 * PI);
+    cr.close_path();
+}
+
+fn bot(cr: &Context, scene: Scene, t: f64) {
+    let dim = if scene == Scene::Sleep { 0.65 } else { 1.0 };
+    let blue = |k: f64| (0.32 * k * dim, 0.45 * k * dim, 1.0f64.min(0.98 * k) * dim);
+    let (b0, b1) = (blue(1.15), blue(0.85));
+    let fill = |cr: &Context, y0: f64, y1: f64| {
+        let g = LinearGradient::new(0.0, y0, 0.0, y1);
+        g.add_color_stop_rgb(0.0, b0.0, b0.1, b0.2);
+        g.add_color_stop_rgb(1.0, b1.0, b1.1, b1.2);
+        let _ = cr.set_source(&g);
+        let _ = cr.fill();
+    };
+    let ink = if scene == Scene::Alert && (t * 6.0) % 1.0 < 0.5 { (1.0, 0.75, 0.3) } else { (0.55, 0.95, 1.0) };
+    let dy = hop(scene, t, 0.025);
+    let swing = if scene == Scene::Work { (t * TAU / 0.6).sin() } else { 0.0 };
+    cr.save().ok();
+    cr.translate(0.0, dy);
+    cr.set_line_cap(gtk::cairo::LineCap::Round);
+    cr.set_line_join(gtk::cairo::LineJoin::Round);
+
+    // legs: step in turn while working
+    for (x, lift) in [(0.38, swing.max(0.0)), (0.53, (-swing).max(0.0))] {
+        rrect(cr, x, 0.84 - lift * 0.03, 0.09, 0.1, 0.035);
+        fill(cr, 0.84, 0.94);
+    }
+    // arms: swing while working; the right one waves while asking for approval
+    cr.set_line_width(0.08);
+    // angle from straight down; the right arm goes up and waves while asking for approval
+    let right = if scene == Scene::Alert { 2.5 + (t * TAU / 0.5).sin() * 0.35 } else { 0.5 - swing * 0.4 };
+    for (sx, side, ang) in [(0.34, -1.0, 0.5 + swing * 0.4), (0.66, 1.0, right)] {
+        cr.move_to(sx, 0.64);
+        cr.line_to(sx + side * ang.sin() * 0.14, 0.64 + ang.cos() * 0.14);
+        let (r, g, b) = blue(0.95);
+        cr.set_source_rgb(r, g, b);
+        let _ = cr.stroke();
+    }
+    // body with a chest light
+    rrect(cr, 0.33, 0.57, 0.34, 0.29, 0.1);
+    fill(cr, 0.57, 0.86);
+    cr.set_source_rgba(ink.0, ink.1, ink.2, if scene == Scene::Sleep { 0.35 } else { 0.9 });
+    cr.set_line_width(0.04);
+    cr.move_to(0.45, 0.71);
+    cr.line_to(0.55, 0.71);
+    let _ = cr.stroke();
+    // antenna: the tip glows while working
+    cr.set_source_rgb(b1.0, b1.1, b1.2);
+    cr.set_line_width(0.04);
+    cr.move_to(0.5, 0.12);
+    cr.line_to(0.5, 0.05);
+    let _ = cr.stroke();
+    let glow = if scene == Scene::Work { 0.6 + 0.4 * (t * TAU / 0.8).sin() } else { 0.0 };
+    cr.arc(0.5, 0.045, 0.04, 0.0, TAU);
+    if glow > 0.0 { cr.set_source_rgba(ink.0, ink.1, ink.2, glow) } else { cr.set_source_rgb(b0.0, b0.1, b0.2) }
+    let _ = cr.fill();
+    // head: rounded, with ear bolts
+    for x in [0.11, 0.83] {
+        rrect(cr, x, 0.27, 0.06, 0.14, 0.03);
+        fill(cr, 0.27, 0.41);
+    }
+    rrect(cr, 0.15, 0.11, 0.7, 0.46, 0.17);
+    fill(cr, 0.11, 0.57);
+    // face screen
+    rrect(cr, 0.23, 0.2, 0.54, 0.29, 0.09);
+    cr.set_source_rgb(0.06, 0.08, 0.2);
+    let _ = cr.fill();
+    cr.set_source_rgb(ink.0, ink.1, ink.2);
+    cr.set_line_width(0.055);
+    match scene {
+        Scene::Sleep => {
+            // closed, smiling-asleep eyes
+            for cx in [0.38, 0.62] {
+                cr.arc(cx, 0.31, 0.06, 0.15 * PI, 0.85 * PI);
+                let _ = cr.stroke();
+            }
+        }
+        Scene::Alert => {
+            for cx in [0.39, 0.61] {
+                cr.arc(cx, 0.345, 0.045, 0.0, TAU);
+                let _ = cr.fill();
+            }
+        }
+        Scene::Work => {
+            // ">_" prompt; the chevron nudges as it types and the cursor blinks
+            let nx = ((t / 0.25) as i64 % 2) as f64 * 0.02;
+            cr.move_to(0.33 + nx, 0.28);
+            cr.line_to(0.41 + nx, 0.345);
+            cr.line_to(0.33 + nx, 0.41);
+            let _ = cr.stroke();
+            if (t * 2.5) % 1.0 < 0.6 {
+                cr.move_to(0.52, 0.41);
+                cr.line_to(0.66, 0.41);
+                let _ = cr.stroke();
+            }
+        }
+    }
+    cr.restore().ok();
+}
+
+/// Fallback for agents without a mark: a coloured ring that pulses while working.
+fn ring(cr: &Context, agent: Agent, scene: Scene, t: f64) {
+    let (r, g, b) = if agent == Agent::Claude { (0.85, 0.47, 0.34) } else { (0.655, 0.545, 0.980) };
+    let pulse = if scene == Scene::Work { (t * TAU / 1.2).sin() * 0.04 } else { 0.0 };
+    cr.set_source_rgb(r, g, b);
+    cr.set_line_width(0.12);
+    cr.arc(0.5, 0.5 + hop(scene, t, 0.0), 0.32 + pulse, 0.0, TAU);
+    let _ = cr.stroke();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_mascot_draws_every_scene() {
+        let surf = gtk::cairo::ImageSurface::create(gtk::cairo::Format::ARgb32, 24, 24).unwrap();
+        let cr = Context::new(&surf).unwrap();
+        for a in [Agent::Claude, Agent::Codex, Agent::Cursor, Agent::Antigravity, Agent::Custom] {
+            for s in [Scene::Sleep, Scene::Work, Scene::Alert] {
+                for t in [0.0, 0.1, 0.7, 1.31, 9.9] {
+                    draw(&cr, 24.0, 24.0, a, s, t);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn hop_rests_and_returns() {
+        assert_eq!(hop(Scene::Sleep, 5.0, 1.0), 0.0);
+        assert_eq!(hop(Scene::Alert, 1.2, 0.0), 0.0); // resting part of the cycle
+        assert!(hop(Scene::Alert, 0.2, 0.0) < 0.0); // mid-hop is above the rest line
+    }
+
+    /// `MASCOT_SHEET=out.raw cargo test sheet -- --ignored --nocapture` renders every mascot, scene and frame (raw BGRA).
+    #[test]
+    #[ignore]
+    fn sheet() {
+        let path = std::env::var("MASCOT_SHEET").expect("set MASCOT_SHEET");
+        let (cell, frames) = (96, [0.0, 0.2, 0.45, 0.7, 0.95]);
+        let agents = [Agent::Claude, Agent::Codex, Agent::Cursor, Agent::Antigravity];
+        let scenes = [Scene::Sleep, Scene::Work, Scene::Alert];
+        let w = cell * frames.len() as i32;
+        let h = cell * (agents.len() * scenes.len()) as i32;
+        let mut surf = gtk::cairo::ImageSurface::create(gtk::cairo::Format::ARgb32, w, h).unwrap();
+        let cr = Context::new(&surf).unwrap();
+        cr.set_source_rgb(0.067, 0.071, 0.086); // pill colour
+        let _ = cr.paint();
+        for (ai, a) in agents.iter().enumerate() {
+            for (si, sc) in scenes.iter().enumerate() {
+                for (fi, t) in frames.iter().enumerate() {
+                    cr.save().unwrap();
+                    cr.translate((fi as i32 * cell) as f64, ((ai * 3 + si) as i32 * cell) as f64);
+                    draw(&cr, cell as f64, cell as f64, *a, *sc, *t);
+                    cr.restore().unwrap();
+                }
+            }
+        }
+        drop(cr);
+        surf.flush();
+        // raw BGRA, w×h (cairo's PNG writer needs a crate feature we don't otherwise want)
+        std::fs::write(&path, &*surf.data().unwrap()).unwrap();
+        eprintln!("wrote {w}x{h} BGRA to {path}");
+    }
+}

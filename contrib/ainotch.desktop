@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=AI Notch
+GenericName=AI agent status
+Comment=Top-center notch showing what your AI coding agents are doing
+# Runs as the systemd user unit app-ainotch.service; launching it again is a no-op.
+Exec=ai-notch daemon
+Icon=ainotch
+Terminal=false
+Categories=Utility;Development;
+StartupNotify=false

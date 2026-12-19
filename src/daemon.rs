@@ -1,4 +1,5 @@
 use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
 use std::process::ExitCode;
 use std::rc::Rc;
 use std::time::Instant;
@@ -9,11 +10,14 @@ use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 
 use crate::config::{self, Config, LayerChoice};
 use crate::indicator;
+use crate::mascot::{self, Scene};
+use crate::pet;
 use crate::state::{Agent, Event, Op, State, Store, fmt_elapsed};
 
-/// Pill sizes: sleek when idle, wide enough for "Claude · Bash +2" when active.
-const IDLE: (f64, f64) = (150.0, 32.0);
-const ACTIVE: (f64, f64) = (240.0, 32.0);
+/// Compact pill = a strip of agent icons; the expanded pill carries the words.
+const STRIP_ICON: i32 = 30;
+const STRIP_GAP: i32 = 8;
+const EMPTY: (f64, f64) = (96.0, 32.0); // "No agents"
 const EXPANDED: (f64, f64) = (340.0, 120.0);
 const ANIM_US: f64 = 320_000.0;
 const MAX_ROWS: usize = 4;
@@ -43,13 +47,24 @@ window { background: transparent; }
 .st-needs_approval { color: #f5a524; }
 .st-error { color: #f05252; }
 .st-done { color: #3ecf8e; }
+.dot { font-size: 8px; }
 ";
 
-fn target_size(expanded: bool, active: bool) -> (f64, f64) {
-    match (expanded, active) {
+/// `strip_w`: total width of the compact strip's icons and gaps (0 = no icons).
+fn target_size(expanded: bool, strip_w: i32) -> (f64, f64) {
+    match (expanded, strip_w) {
         (true, _) => EXPANDED,
-        (false, true) => ACTIVE,
-        (false, false) => IDLE,
+        (false, 0) => EMPTY,
+        (false, w) => ((28 + w) as f64, 36.0),
+    }
+}
+
+/// Status dot colour on a compact-pill icon.
+fn dot_color(st: State) -> (f64, f64, f64) {
+    match st {
+        State::NeedsApproval => (0.96, 0.65, 0.14),
+        State::Error => (0.94, 0.32, 0.32),
+        _ => (0.24, 0.81, 0.56),
     }
 }
 
@@ -133,6 +148,8 @@ fn build_ui(app: &gtk::Application) {
     if let Some(w) = crate::codex_watch::start(move |ev| sink.ingest(ev)) {
         std::mem::forget(w); // lives for the whole process, like the window
     }
+    let sink = notch.clone();
+    std::mem::forget(crate::presence::start(move |agent, open| sink.set_open(agent, open)));
     window.present();
     notch.render();
 }
@@ -160,9 +177,18 @@ struct Notch {
     indicator: gtk::DrawingArea,
     title: gtk::Label,
     badge: gtk::Label,
+    done_dot: gtk::Label,
+    header: gtk::Box,
+    strip: gtk::Box,
+    strip_w: Cell<i32>,
+    /// agents whose desktop app is running (from `presence`)
+    open: RefCell<Vec<Agent>>,
+    /// pids that already have an exit watch
+    exit_watched: RefCell<HashSet<u32>>,
     list: gtk::Box,
     /// (session_id, elapsed label) for the drawer rows currently shown.
     elapsed_labels: RefCell<Vec<(String, gtk::Label)>>,
+    live_icons: RefCell<Vec<gtk::DrawingArea>>,
     /// What the header draws: top session's operation, agent and state-entry time.
     top: Rc<Cell<(Op, Agent, Instant)>>,
     anim: RefCell<Option<gtk::TickCallbackId>>,
@@ -174,13 +200,39 @@ struct Notch {
     pid_timer: Cell<bool>,
 }
 
-fn icon_area(size: i32, agent: impl Fn() -> Agent + 'static) -> gtk::DrawingArea {
+/// `agent` returns which mark to draw and whether it is live (moving).
+/// `agent` returns which mascot to draw and its scene; `dot`: optional status dot.
+fn icon_area(width: i32, size: i32, dot: Option<State>, agent: impl Fn() -> (Agent, Scene) + 'static) -> gtk::DrawingArea {
     let a = gtk::DrawingArea::new();
-    a.set_content_width(size);
+    a.set_content_width(width);
     a.set_content_height(size);
     a.set_valign(gtk::Align::Center);
-    a.set_draw_func(move |_, cr, w, h| indicator::draw_icon(cr, w as f64, h as f64, agent()));
+    a.set_draw_func(move |area, cr, w, h| {
+        let (agent, scene) = agent();
+        let t = area.frame_clock().map_or(0, |c| c.frame_time()) as f64 / 1e6;
+        let (w, h) = (w as f64, h as f64);
+        mascot::draw(cr, w, h, agent, scene, t);
+        if let Some(st) = dot {
+            let (r, g, b) = dot_color(st);
+            let (x, y) = (w - 3.0, h - 3.0);
+            cr.set_source_rgb(0.067, 0.071, 0.086); // pill colour: cuts a ring out of the mark
+            cr.arc(x, y, 4.2, 0.0, std::f64::consts::TAU);
+            let _ = cr.fill();
+            cr.set_source_rgb(r, g, b);
+            cr.arc(x, y, 2.8, 0.0, std::f64::consts::TAU);
+            let _ = cr.fill();
+        }
+    });
     a
+}
+
+/// Mascot scene: typing while working, jumping while it waits for approval, asleep otherwise.
+fn scene_for(op: Op) -> Scene {
+    match op {
+        Op::Approval => Scene::Alert,
+        Op::Idle | Op::Done | Op::Error => Scene::Sleep,
+        _ => Scene::Work,
+    }
 }
 
 impl Notch {
@@ -188,7 +240,10 @@ impl Notch {
         let top = Rc::new(Cell::new((Op::Idle, Agent::Custom, Instant::now())));
         let icon = {
             let top = top.clone();
-            icon_area(16, move || top.get().1)
+            icon_area(20, 20, None, move || {
+                let (op, agent, _) = top.get();
+                (agent, scene_for(op))
+            })
         };
         let indicator = gtk::DrawingArea::new();
         indicator.set_content_width(22);
@@ -216,6 +271,15 @@ impl Notch {
         header.append(&title);
         header.append(&badge);
         header.append(&indicator);
+        let done_dot = label("●", &["st-done", "dot"]);
+        done_dot.set_valign(gtk::Align::Center);
+        done_dot.set_visible(false);
+        header.append(&done_dot);
+
+        header.set_visible(false); // compact pill shows the strip instead
+        let strip = gtk::Box::new(gtk::Orientation::Horizontal, STRIP_GAP);
+        strip.add_css_class("header");
+        strip.set_halign(gtk::Align::Center);
 
         let list = gtk::Box::new(gtk::Orientation::Vertical, 3);
         list.add_css_class("list");
@@ -224,9 +288,10 @@ impl Notch {
         let pill = gtk::Box::new(gtk::Orientation::Vertical, 0);
         pill.add_css_class("pill");
         pill.set_overflow(gtk::Overflow::Hidden);
+        pill.append(&strip);
         pill.append(&header);
         pill.append(&list);
-        let (w, h) = lerp_size(IDLE, IDLE, 1.0);
+        let (w, h) = lerp_size(EMPTY, EMPTY, 1.0);
         pill.set_size_request(w, h);
         window.set_default_size(w, h);
 
@@ -239,21 +304,34 @@ impl Notch {
             indicator,
             title,
             badge,
+            done_dot,
+            header,
+            strip,
+            strip_w: Cell::new(0),
+            open: RefCell::default(),
+            exit_watched: RefCell::default(),
             list,
             elapsed_labels: RefCell::default(),
+            live_icons: RefCell::default(),
             top,
             anim: RefCell::default(),
             resize: RefCell::default(),
-            cur: Cell::new(IDLE),
-            goal: Cell::new(IDLE),
+            cur: Cell::new(EMPTY),
+            goal: Cell::new(EMPTY),
             expanded: Cell::new(false),
             pid_timer: Cell::new(false),
         });
         let click = gtk::GestureClick::new();
         let me = notch.clone();
         click.connect_released(move |_, _, _, _| {
-            me.expanded.set(!me.expanded.get());
-            me.retarget();
+            let closing = me.expanded.get();
+            me.expanded.set(!closing);
+            // closing the drawer means the finished sessions were seen
+            if closing && me.store.borrow_mut().acknowledge() {
+                me.render();
+            } else {
+                me.retarget();
+            }
         });
         notch.pill.add_controller(click);
         notch
@@ -262,7 +340,10 @@ impl Notch {
     /// Morphs the pill toward the size its state calls for, starting from wherever it is now,
     /// so a click (or state change) mid-animation reverses smoothly.
     fn retarget(self: &Rc<Self>) {
-        let to = target_size(self.expanded.get(), self.store.borrow().any_active());
+        let expanded = self.expanded.get();
+        self.header.set_visible(expanded);
+        self.strip.set_visible(!expanded);
+        let to = target_size(expanded, self.strip_w.get());
         if to == self.goal.get() {
             return;
         }
@@ -305,22 +386,41 @@ impl Notch {
     }
 
     fn ingest(self: &Rc<Self>, ev: Event) {
-        let done = (ev.state == State::Done).then(|| ev.session_id.clone());
-        let seq = self.store.borrow_mut().apply(ev, Instant::now());
-        if let Some(id) = done {
+        let pid = ev.pid;
+        self.store.borrow_mut().apply(ev, Instant::now());
+        if let Some(pid) = pid.filter(|p| self.exit_watched.borrow_mut().insert(*p)) {
             let me = self.clone();
-            glib::timeout_add_seconds_local_once(5, move || {
-                if me.store.borrow_mut().expire_done(&id, seq) {
+            let watching = crate::presence::watch_exit(pid, move || {
+                me.exit_watched.borrow_mut().remove(&pid);
+                if me.store.borrow_mut().remove_pid(pid) {
                     me.render();
                 }
             });
+            if !watching {
+                self.exit_watched.borrow_mut().remove(&pid);
+                self.store.borrow_mut().remove_pid(pid); // already gone
+            }
         }
         self.render();
     }
 
-    /// Liveness checks run only while some session is non-idle, then the timer removes itself.
+    fn set_open(self: &Rc<Self>, agent: Agent, open: bool) {
+        let mut v = self.open.borrow_mut();
+        let was = v.contains(&agent);
+        if was != open {
+            if open {
+                v.push(agent);
+            } else {
+                v.retain(|a| *a != agent);
+            }
+            drop(v);
+            self.render();
+        }
+    }
+
+    /// Liveness checks run only while some session is running, then the timer removes itself.
     fn ensure_pid_timer(self: &Rc<Self>) {
-        if self.pid_timer.get() || !self.store.borrow().any_active() {
+        if self.pid_timer.get() || !self.store.borrow().any_running() {
             return;
         }
         self.pid_timer.set(true);
@@ -333,7 +433,7 @@ impl Notch {
             if pruned || staled {
                 me.render();
             }
-            if me.store.borrow().any_active() {
+            if me.store.borrow().any_running() {
                 return ControlFlow::Continue;
             }
             me.pid_timer.set(false);
@@ -348,11 +448,14 @@ impl Notch {
         }
         let (origin, last_sec, last_draw) = (Instant::now(), Cell::new(u64::MAX), Cell::new(0));
         let me = self.clone();
-        let id = self.indicator.add_tick_callback(move |area, clock| {
+        // on the pill, which is always mapped (the header indicator is hidden while compact)
+        let id = self.pill.add_tick_callback(move |_, clock| {
             // ~30 fps is plenty for a 22px indicator and halves+ the cost on high-refresh screens.
             if clock.frame_time() - last_draw.get() >= FRAME_US {
                 last_draw.set(clock.frame_time());
-                area.queue_draw();
+                me.indicator.queue_draw();
+                me.icon.queue_draw();
+                me.live_icons.borrow().iter().for_each(|i| i.queue_draw());
             }
             let now = Instant::now();
             let store = me.store.borrow();
@@ -387,6 +490,7 @@ impl Notch {
                     self.top.set((Op::Idle, Agent::Custom, now));
                     self.title.set_text("No agents");
                     self.badge.set_visible(false);
+                    self.done_dot.set_visible(false);
                 }
                 Some(s) => {
                     self.top.set((s.state.op(s.tool_name.as_deref()), s.agent, s.since));
@@ -398,8 +502,18 @@ impl Notch {
                         (Some(t), State::ToolRunning) => format!(" · {t}"),
                         _ => format!(" · {}", s.state.label()),
                     };
-                    let more = if active.len() > 1 { format!(" +{}", active.len() - 1) } else { String::new() };
-                    self.title.set_text(&format!("{}{what}{more}", s.agent.label()));
+                    let done: Vec<_> = active.iter().filter(|d| d.state == State::Done).collect();
+                    // a finished session hidden behind a busier one still gets a green dot
+                    self.done_dot.set_visible(s.state != State::Done && !done.is_empty());
+                    if s.state == State::Done && done.len() == active.len() && done.len() > 1 {
+                        let mut names: Vec<_> = done.iter().map(|d| d.agent.label()).collect();
+                        names.dedup();
+                        let n = if names.len() < done.len() { format!(" ({})", done.len()) } else { String::new() };
+                        self.title.set_text(&format!("{}{n} · done", names.join(", ")));
+                    } else {
+                        let more = if active.len() > 1 { format!(" +{}", active.len() - 1) } else { String::new() };
+                        self.title.set_text(&format!("{}{what}{more}", s.agent.label()));
+                    }
                 }
             }
             self.icon.set_visible(!ranked.is_empty());
@@ -412,6 +526,38 @@ impl Notch {
             }
             let mut elapsed_labels = self.elapsed_labels.borrow_mut();
             elapsed_labels.clear();
+            let mut live_icons = self.live_icons.borrow_mut();
+            live_icons.clear();
+
+            while let Some(c) = self.strip.first_child() {
+                self.strip.remove(&c);
+            }
+            let open = self.open.borrow();
+            let icons = store.strip(|a| open.contains(&a));
+            if icons.is_empty() {
+                self.strip.append(&label("No agents", &["dim"]));
+            }
+            let mut strip_w = 0;
+            for i in &icons {
+                let agent = i.agent;
+                let scene = match (i.live, i.status) {
+                    (_, Some(State::NeedsApproval)) => Scene::Alert,
+                    (true, _) => Scene::Work,
+                    _ => Scene::Sleep,
+                };
+                // the alert mascot already jumps and shows "!", so no amber dot on top of it
+                let dot = i.status.filter(|_| scene != Scene::Alert);
+                // sprite pets are wider than tall: give them a wider slot so they are not shrunk
+                let width = if pet::get(agent).is_some() { STRIP_ICON * 3 / 2 } else { STRIP_ICON };
+                strip_w += width + if strip_w > 0 { STRIP_GAP } else { 0 };
+                let area = icon_area(width, STRIP_ICON, dot, move || (agent, scene));
+                area.set_tooltip_text(Some(agent.label()));
+                if scene != Scene::Sleep {
+                    live_icons.push(area.clone());
+                }
+                self.strip.append(&area);
+            }
+            self.strip_w.set(strip_w);
             if active.is_empty() {
                 self.list.append(&label("No active sessions", &["dim"]));
             }
@@ -435,7 +581,12 @@ impl Notch {
 
                 let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
                 let agent = s.agent;
-                row.append(&icon_area(13, move || agent)); // static: drawn once, never ticks
+                let scene = scene_for(s.state.op(s.tool_name.as_deref()));
+                let icon = icon_area(if pet::get(agent).is_some() { 26 } else { 18 }, 18, None, move || (agent, scene));
+                if scene != Scene::Sleep {
+                    live_icons.push(icon.clone());
+                }
+                row.append(&icon);
                 row.append(&name);
                 row.append(&status);
                 row.append(&elapsed);
@@ -447,7 +598,7 @@ impl Notch {
                 more.set_xalign(0.0);
                 self.list.append(&more);
             }
-            show = !self.cfg.hide_when_idle || !active.is_empty();
+            show = !self.cfg.hide_when_idle || !active.is_empty() || !icons.is_empty();
         }
         if !show {
             self.expanded.set(false); // reappear as the compact pill
@@ -511,19 +662,19 @@ mod tests {
 
     #[test]
     fn lerp_hits_endpoints_and_clamps() {
-        assert_eq!(lerp_size(IDLE, EXPANDED, 0.0), (150, 32));
-        assert_eq!(lerp_size(IDLE, EXPANDED, 1.0), (340, 120));
-        assert_eq!(lerp_size(IDLE, EXPANDED, 2.0), (340, 120));
-        assert_eq!(lerp_size(EXPANDED, IDLE, -1.0), (340, 120));
-        let (w, _) = lerp_size(IDLE, EXPANDED, 0.5);
-        assert!(w > 250, "ease-out should be past the midpoint at t=0.5, got {w}");
+        assert_eq!(lerp_size(EMPTY, EXPANDED, 0.0), (96, 32));
+        assert_eq!(lerp_size(EMPTY, EXPANDED, 1.0), (340, 120));
+        assert_eq!(lerp_size(EMPTY, EXPANDED, 2.0), (340, 120));
+        assert_eq!(lerp_size(EXPANDED, EMPTY, -1.0), (340, 120));
+        let (w, _) = lerp_size(EMPTY, EXPANDED, 0.5);
+        assert!(w > 218, "ease-out should be past the midpoint at t=0.5, got {w}");
     }
 
     #[test]
     fn target_sizes() {
-        assert_eq!(target_size(false, false), IDLE);
-        assert_eq!(target_size(false, true), ACTIVE);
-        assert_eq!(target_size(true, false), EXPANDED);
-        assert_eq!(target_size(true, true), EXPANDED);
+        assert_eq!(target_size(false, 0), EMPTY);
+        assert_eq!(target_size(false, 30), (58.0, 36.0));
+        assert_eq!(target_size(false, 45 + 3 * (30 + STRIP_GAP)), (187.0, 36.0)); // all four: still a small notch
+        assert_eq!(target_size(true, 30), EXPANDED);
     }
 }
