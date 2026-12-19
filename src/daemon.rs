@@ -129,6 +129,10 @@ fn build_ui(app: &gtk::Application) {
         app.quit();
         return;
     }
+    let sink = notch.clone();
+    if let Some(w) = crate::codex_watch::start(move |ev| sink.ingest(ev)) {
+        std::mem::forget(w); // lives for the whole process, like the window
+    }
     window.present();
     notch.render();
 }

@@ -1,3 +1,4 @@
+mod codex_watch;
 mod config;
 mod daemon;
 mod emit;

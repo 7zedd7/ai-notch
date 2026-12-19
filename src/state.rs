@@ -19,7 +19,7 @@ impl Agent {
     pub fn label(self) -> &'static str {
         match self {
             Agent::Claude => "Claude",
-            Agent::Codex => "Codex",
+            Agent::Codex => "ChatGPT", // the desktop app most people run Codex through
             Agent::Cursor => "Cursor",
             Agent::Antigravity => "Antigravity",
             Agent::Custom => "Agent",
@@ -48,7 +48,7 @@ pub enum Op {
 pub fn classify_tool(tool: &str) -> Op {
     let n = tool.to_ascii_lowercase().replace('-', "_");
     let has = |pats: &[&str]| pats.iter().any(|p| n.contains(p));
-    if n.starts_with("mcp") || has(&["webfetch", "websearch", "web_fetch", "web_search", "fetch_url", "read_url", "browser"]) {
+    if n.starts_with("mcp") || n.starts_with("web") || has(&["webfetch", "websearch", "web_fetch", "web_search", "fetch_url", "read_url", "browser"]) {
         Op::Web
     } else if n == "task" || n == "agent" || has(&["subagent", "spawn_agent"]) {
         Op::Delegate
@@ -304,7 +304,7 @@ mod tests {
             ("Edit", Op::Change), ("Write", Op::Change), ("apply_patch", Op::Change), ("replace_file_content", Op::Change),
             ("Read", Op::Read), ("view_file", Op::Read), ("read_file", Op::Read),
             ("Grep", Op::Search), ("Glob", Op::Search), ("grep_search", Op::Search),
-            ("WebFetch", Op::Web), ("mcp__github__search", Op::Web), ("mcp:docs", Op::Web), ("read_url_content", Op::Web),
+            ("WebFetch", Op::Web), ("mcp__github__search", Op::Web), ("mcp:docs", Op::Web), ("read_url_content", Op::Web), ("web__run", Op::Web),
             ("Task", Op::Delegate), ("TodoWrite", Op::Change), ("Mystery", Op::Tool),
         ] {
             assert_eq!(classify_tool(t), op, "{t}");

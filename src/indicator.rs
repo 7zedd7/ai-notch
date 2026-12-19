@@ -258,18 +258,19 @@ pub fn draw_icon(cr: &Context, w: f64, h: f64, agent: Agent) {
             let _ = cr.stroke();
         }
         Agent::Antigravity => {
-            // gradient arch rising off the baseline
-            let r = s * 0.30;
-            let (base, top) = (cy + s * 0.42, cy - s * 0.06);
-            let g = LinearGradient::new(cx - r, base, cx + r, top - r);
-            g.add_color_stop_rgb(0.0, 0.25, 0.52, 1.0);
-            g.add_color_stop_rgb(1.0, 0.13, 0.85, 0.93);
+            // smooth pointed arch (rising off the baseline) with a four-colour sweep
+            let (l, r) = (cx - s * 0.40, cx + s * 0.40);
+            let (base, apex) = (cy + s * 0.38, cy - s * 0.40);
+            let g = LinearGradient::new(l, 0.0, r, 0.0);
+            g.add_color_stop_rgb(0.00, 0.26, 0.52, 0.96); // blue
+            g.add_color_stop_rgb(0.40, 0.92, 0.26, 0.21); // red
+            g.add_color_stop_rgb(0.70, 0.98, 0.74, 0.02); // yellow
+            g.add_color_stop_rgb(1.00, 0.20, 0.66, 0.33); // green
             let _ = cr.set_source(&g);
             round_stroke(cr, s * 0.17);
-            cr.move_to(cx - r, base);
-            cr.line_to(cx - r, top);
-            cr.arc(cx, top, r, PI, TAU);
-            cr.line_to(cx + r, base);
+            cr.move_to(l, base);
+            cr.curve_to(l + s * 0.05, cy - s * 0.02, cx - s * 0.17, apex, cx, apex);
+            cr.curve_to(cx + s * 0.17, apex, r - s * 0.05, cy - s * 0.02, r, base);
             let _ = cr.stroke();
         }
         Agent::Custom => {
