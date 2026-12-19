@@ -154,14 +154,6 @@ fn build_ui(app: &gtk::Application) {
     notch.render();
 }
 
-fn pid_alive(pid: u32) -> bool {
-    let Ok(pid) = i32::try_from(pid) else { return false };
-    // SAFETY: signal 0 only checks existence/permission, it sends nothing.
-    pid > 0
-        && (unsafe { libc::kill(pid, 0) } == 0
-            || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM))
-}
-
 fn label(text: &str, classes: &[&str]) -> gtk::Label {
     let l = gtk::Label::new(Some(text));
     l.set_css_classes(classes);
@@ -197,10 +189,9 @@ struct Notch {
     cur: Cell<(f64, f64)>,
     goal: Cell<(f64, f64)>,
     expanded: Cell<bool>,
-    pid_timer: Cell<bool>,
+    stale_timer: Cell<bool>,
 }
 
-/// `agent` returns which mark to draw and whether it is live (moving).
 /// `agent` returns which mascot to draw and its scene; `dot`: optional status dot.
 fn icon_area(width: i32, size: i32, dot: Option<State>, agent: impl Fn() -> (Agent, Scene) + 'static) -> gtk::DrawingArea {
     let a = gtk::DrawingArea::new();
@@ -319,7 +310,7 @@ impl Notch {
             cur: Cell::new(EMPTY),
             goal: Cell::new(EMPTY),
             expanded: Cell::new(false),
-            pid_timer: Cell::new(false),
+            stale_timer: Cell::new(false),
         });
         let click = gtk::GestureClick::new();
         let me = notch.clone();
@@ -418,25 +409,22 @@ impl Notch {
         }
     }
 
-    /// Liveness checks run only while some session is running, then the timer removes itself.
-    fn ensure_pid_timer(self: &Rc<Self>) {
-        if self.pid_timer.get() || !self.store.borrow().any_running() {
+    /// Safety net for sessions without a pid that never sent an end event; runs only while some
+    /// session is running, then removes itself. (Sessions with a pid end via `watch_exit`.)
+    fn ensure_stale_timer(self: &Rc<Self>) {
+        if self.stale_timer.get() || !self.store.borrow().any_running() {
             return;
         }
-        self.pid_timer.set(true);
+        self.stale_timer.set(true);
         let me = self.clone();
-        glib::timeout_add_seconds_local(5, move || {
-            let mut store = me.store.borrow_mut();
-            let pruned = store.prune(pid_alive);
-            let staled = store.expire_stale(Instant::now());
-            drop(store);
-            if pruned || staled {
+        glib::timeout_add_seconds_local(60, move || {
+            if me.store.borrow_mut().expire_stale(Instant::now()) {
                 me.render();
             }
             if me.store.borrow().any_running() {
                 return ControlFlow::Continue;
             }
-            me.pid_timer.set(false);
+            me.stale_timer.set(false);
             ControlFlow::Break
         });
     }
@@ -606,7 +594,7 @@ impl Notch {
         self.window.set_visible(show);
         self.retarget();
         self.ensure_anim();
-        self.ensure_pid_timer();
+        self.ensure_stale_timer();
     }
 }
 

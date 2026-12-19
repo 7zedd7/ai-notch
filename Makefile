@@ -21,10 +21,6 @@ install: build
 	install -Dm644 contrib/ainotch.desktop $(APPDIR)/ainotch.desktop
 	install -Dm644 contrib/ainotch.svg $(ICONDIR)/ainotch.svg
 	systemctl --user daemon-reload
-	@# migrate from the old unit name, keeping it enabled if it was
-	@if [ -f $(UNITDIR)/ai-notch.service ]; then \
-		systemctl --user disable --now ai-notch.service; rm -f $(UNITDIR)/ai-notch.service; \
-		systemctl --user daemon-reload; systemctl --user enable --now $(UNIT); fi
 	systemctl --user try-restart $(UNIT)
 	@echo "Installed $(BIN). Next: make enable && $(BIN) install-hooks"
 

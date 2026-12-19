@@ -156,7 +156,7 @@ pub struct AgentSession {
     pub tool_name: Option<String>,
     pub cwd: Option<String>,
     pub pid: Option<u32>,
-    /// Bumped on every update so delayed `done` expiry can tell if it is stale.
+    /// Bumped on every update: ties in urgency go to the most recent session.
     pub seq: u64,
     /// When the current state was entered.
     pub since: Instant,
@@ -199,8 +199,7 @@ pub struct Store {
 }
 
 impl Store {
-    /// Applies an event and returns the session's new `seq`.
-    pub fn apply(&mut self, ev: Event, now: Instant) -> u64 {
+    pub fn apply(&mut self, ev: Event, now: Instant) {
         self.seq += 1;
         let prev = self.sessions.remove(&ev.session_id);
         let working = ev.state.is_working();
@@ -224,7 +223,6 @@ impl Store {
             session_id: ev.session_id,
         };
         self.sessions.insert(s.session_id.clone(), s);
-        self.seq
     }
 
     /// The user has seen the results: every sticky `done` -> `idle`. Returns true if any changed.
@@ -238,15 +236,8 @@ impl Store {
         changed
     }
 
-    /// Drops sessions whose pid is gone. Returns true if anything was removed.
-    pub fn prune(&mut self, alive: impl Fn(u32) -> bool) -> bool {
-        let before = self.sessions.len();
-        self.sessions.retain(|_, s| s.pid.is_none_or(&alive));
-        self.sessions.len() != before
-    }
-
-    /// Safety net for missed end events: idles active sessions that have no pid (so `prune`
-    /// can't judge them) and have been silent for `STALE_AFTER`. Returns true if any changed.
+    /// Safety net for missed end events: idles active sessions that have no pid (so no exit
+    /// watch covers them) and have been silent for `STALE_AFTER`. Returns true if any changed.
     pub fn expire_stale(&mut self, now: Instant) -> bool {
         let mut changed = false;
         for s in self.sessions.values_mut() {
@@ -315,7 +306,7 @@ mod tests {
     }
 
     impl Store {
-        fn apply_now(&mut self, e: Event) -> u64 {
+        fn apply_now(&mut self, e: Event) {
             self.apply(e, Instant::now())
         }
     }
@@ -361,7 +352,7 @@ mod tests {
         assert!(!s.expire_stale(t0 + STALE_AFTER - Duration::from_secs(1)));
         assert!(s.expire_stale(t0 + STALE_AFTER));
         assert_eq!(s.sessions["nopid"].state, State::Idle);
-        assert_eq!(s.sessions["haspid"].state, State::ToolRunning, "pid sessions are left to prune()");
+        assert_eq!(s.sessions["haspid"].state, State::ToolRunning, "pid sessions end via their exit watch");
         assert!(!s.expire_stale(t0 + STALE_AFTER * 2), "idempotent");
     }
 
@@ -452,13 +443,13 @@ mod tests {
     }
 
     #[test]
-    fn keeps_pid_and_prunes_dead() {
+    fn keeps_pid_and_removes_exited() {
         let mut s = Store::default();
         s.apply_now(Event { pid: Some(7), ..ev("a", State::Thinking) });
         s.apply_now(ev("a", State::ToolRunning));
         s.apply_now(ev("b", State::Thinking));
         assert_eq!(s.sessions["a"].pid, Some(7));
-        assert!(s.prune(|pid| pid != 7));
+        assert!(s.remove_pid(7));
         assert!(!s.sessions.contains_key("a") && s.sessions.contains_key("b"));
     }
 }

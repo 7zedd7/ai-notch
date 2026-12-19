@@ -32,7 +32,7 @@ enum Command {
     Hook(hook::HookArgs),
     /// Run a command, reporting `thinking` then `done`/`error`
     Run(run::RunArgs),
-    /// Merge hooks into ~/.claude/settings.json (with backup) and write the Codex wrapper
+    /// Merge hooks into Claude Code, Grok Build / Cursor and Antigravity configs (with backups)
     InstallHooks,
 }
 

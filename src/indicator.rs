@@ -1,4 +1,4 @@
-//! Cairo drawing for the notch: per-operation status animations and agent brand marks.
+//! Cairo drawing for the expanded header: one small animation per operation.
 //! Pure functions of (what, time): no timers or state here.
 use std::f64::consts::{PI, TAU};
 

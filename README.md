@@ -6,7 +6,7 @@ A small "dynamic island" for **KDE Plasma 6 on Wayland** that shows what your AI
 - **Status dots that wait for you:** green = finished, red = error. They stay until you've seen them (open and close the drawer, or send that agent a new prompt), so nothing is missed while you were on another tab.
 - **Click for details:** the drawer shows each session's project folder, current tool (`Bash`, `Edit`, `exec_command`, …) and elapsed time.
 - **Never in the way:** above normal windows but hidden under fullscreen video and games, doesn't reserve screen space, never takes keyboard focus, and clicks next to the pill go straight through.
-- **Cheap:** event-driven, no polling. ~0% CPU and ~25 MB of memory when idle; animations only run while something is happening.
+- **Cheap:** event-driven, no polling. 0% CPU and ~30 MB of memory when idle; animations only run while something is happening (about 2–3% of one core with four agents busy at once).
 
 | Icon | Agent | Working | Needs approval | Idle |
 |---|---|---|---|---|
@@ -24,17 +24,24 @@ A small "dynamic island" for **KDE Plasma 6 on Wayland** that shows what your AI
   ```bash
   sudo pacman -S gtk4 gtk4-layer-shell
   ```
-- Rust (stable) to build.
+- Rust (stable), `make` and `git` to build:
+  ```bash
+  sudo pacman -S rust make git
+  ```
 
 ## Install
 
 ```bash
 git clone https://github.com/7zedd7/ai-notch.git
 cd ai-notch
-make install        # builds, installs to ~/.local/bin, adds the systemd user unit + desktop entry
-make enable         # start now and at every login
-ai-notch install-hooks
+make install                    # builds, installs to ~/.local/bin, adds the systemd user unit + desktop entry
+make enable                     # start the notch now and at every login
+~/.local/bin/ai-notch install-hooks   # connect Claude Code, Grok Build / Cursor and Antigravity
 ```
+
+Then restart any running Claude Code / Grok Build / Antigravity sessions so they load the hooks. The notch appears at the top centre of the screen.
+
+To update later: `git pull && make install` (the running notch restarts on the new build).
 
 `install-hooks` connects the agents. It always backs a file up (`*.ai-notch-bak.<time>`) before changing it, keeps your existing hooks, and refuses to touch a file that isn't valid JSON:
 
@@ -43,11 +50,19 @@ ai-notch install-hooks
 | Claude Code | hooks merged into `~/.claude/settings.json` |
 | Grok Build / Cursor | native hooks in `~/.cursor/hooks.json` (only if `~/.cursor` exists); Grok Build on Linux is a Cursor build and reads the same file |
 | Antigravity | hooks in `~/.gemini/config/hooks.json` (only if Antigravity is installed) |
-| ChatGPT desktop / Codex | no setup needed: the daemon watches Codex's own session logs (`~/.codex/sessions`). Codex CLI hooks are also printed as a snippet, if you prefer them. |
+| ChatGPT desktop / Codex CLI | no setup needed: the daemon watches Codex's own session logs (`~/.codex/sessions`) |
 
 Which desktop apps are *open* comes from the lock file each one keeps while running, so an app shows up as soon as you start it — still without polling.
 
 Hooks are fail-open: if the daemon isn't running, `ai-notch hook` / `emit` give up after 50 ms and exit 0, so your agent never waits on the notch.
+
+## Using it
+
+- **Glance at the pill.** Each open agent app has an icon. A moving icon means that agent is working; a dimmed, still one means it is idle.
+- **It needs you:** the icon hops with an orange `!` when the agent is waiting for your approval.
+- **Finished while you were away:** a green dot means a turn finished, a red dot means it failed. Dots stay until you've seen them.
+- **Click the pill** to open the drawer: one row per active session with its project folder, what it is doing and how long it has been at it. Click again to close it; closing clears the green dots.
+- Nothing to do when you're not using an agent: idle, the notch uses no CPU.
 
 ## Configuration
 
@@ -64,7 +79,6 @@ layer = "top"           # "top": hidden under fullscreen apps; "overlay": above 
 ```bash
 ai-notch run --agent custom -- cargo build    # show any long command in the notch
 ai-notch emit --agent claude --session demo --state thinking   # send a raw event
-scripts/simulate.sh                           # a tour of every state and agent
 ```
 
 Events are newline-delimited JSON on `/run/user/$UID/ai-notch.sock`:
@@ -89,7 +103,10 @@ Hooks are left in place; restore the `*.ai-notch-bak.*` backup next to each sett
 - **[ClaudeAnimationBase](https://github.com/JohnHeibel/ClaudeAnimationBase)** by John Heibel (MIT) — Clawd's hand-painted emotion sheet. `assets/pets/claude.png` is cut from its `docs/emotions.webp` by `tools/make_claude_sheet.py`; its license is in `assets/pets/LICENSE-claude-sheet`.
 - **[claude-island](https://github.com/farouqaldori/claude-island)** by [@farouqaldori](https://github.com/farouqaldori) — the original idea of putting AI agent status in a notch, credited by CodeIsland.
 - **[gtk4-rs](https://github.com/gtk-rs/gtk4-rs)** and **[gtk4-layer-shell](https://github.com/wmww/gtk4-layer-shell)** (and its [Rust bindings](https://github.com/pentamassiv/gtk4-layer-shell-gir)), which make a layer-shell overlay possible.
-- The hook documentation of [Claude Code](https://docs.anthropic.com/en/docs/claude-code/hooks) and [Codex](https://github.com/openai/codex).
+- **[clap](https://github.com/clap-rs/clap)**, **[serde](https://github.com/serde-rs/serde)** / **[serde_json](https://github.com/serde-rs/json)**, **[toml](https://github.com/toml-rs/toml)** and **[libc](https://github.com/rust-lang/libc)** — the Rust crates everything else stands on.
+- The hook documentation of [Claude Code](https://docs.anthropic.com/en/docs/claude-code/hooks), [Cursor](https://cursor.com/docs/agent/hooks) and [Codex](https://github.com/openai/codex), whose session-log format made hook-free ChatGPT detection possible.
+
+Thank you to all of these authors.
 
 ## Trademarks
 
