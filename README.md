@@ -2,11 +2,15 @@
 
 A small "dynamic island" for **KDE Plasma 6 on Wayland** that shows what your AI coding agents are doing — **Claude Code, ChatGPT / Codex, Grok Build (Cursor) and Antigravity** — at the top centre of the screen.
 
+<p align="center"><img src="assets/showcase-notch.gif" alt="The notch: four agents working, two asking for approval, then results arriving as green and red dots" width="560"></p>
+
 - **Compact pill:** one animated icon per agent that is open. It moves while its agent works, calls for you when it needs your approval, and holds still when idle.
 - **Status dots that wait for you:** green = finished, red = error. They stay until you've seen them (open and close the drawer, or send that agent a new prompt), so nothing is missed while you were on another tab.
 - **Click for details:** the drawer shows each session's project folder, current tool (`Bash`, `Edit`, `exec_command`, …) and elapsed time.
 - **Never in the way:** above normal windows but hidden under fullscreen video and games, doesn't reserve screen space, never takes keyboard focus, and clicks next to the pill go straight through.
 - **Cheap:** event-driven, no polling. 0% CPU and ~30 MB of memory when idle; animations only run while something is happening (about 2–3% of one core with four agents busy at once).
+
+<p align="center"><img src="assets/showcase-icons.gif" alt="Every agent icon in its working, needs-approval and idle states" width="600"></p>
 
 | Icon | Agent | Working | Needs approval | Idle |
 |---|---|---|---|---|

@@ -303,34 +303,103 @@ mod tests {
         assert!(hop(Scene::Alert, 0.2, 0.0) < 0.0); // mid-hop is above the rest line
     }
 
-    /// `MASCOT_SHEET=out.raw cargo test sheet -- --ignored --nocapture` renders every mascot, scene and frame (raw BGRA).
+    /// Renders the README's showcase animations as raw BGRA frame streams:
+    /// `MASCOT_SHOWCASE=dir cargo test showcase -- --ignored --nocapture`, then
+    /// `tools/make_showcase_gifs.py dir assets/`.
     #[test]
     #[ignore]
-    fn sheet() {
-        let path = std::env::var("MASCOT_SHEET").expect("set MASCOT_SHEET");
-        let (cell, frames) = (96, [0.0, 0.2, 0.45, 0.7, 0.95]);
+    fn showcase() {
+        use gtk::cairo::{Format, ImageSurface};
+        let dir = std::path::PathBuf::from(std::env::var("MASCOT_SHOWCASE").expect("set MASCOT_SHOWCASE"));
+        std::fs::create_dir_all(&dir).unwrap();
+        const FPS: f64 = 20.0;
         let agents = [Agent::Claude, Agent::Codex, Agent::Cursor, Agent::Antigravity];
-        let scenes = [Scene::Sleep, Scene::Work, Scene::Alert];
-        let w = cell * frames.len() as i32;
-        let h = cell * (agents.len() * scenes.len()) as i32;
-        let mut surf = gtk::cairo::ImageSurface::create(gtk::cairo::Format::ARgb32, w, h).unwrap();
-        let cr = Context::new(&surf).unwrap();
-        cr.set_source_rgb(0.067, 0.071, 0.086); // pill colour
-        let _ = cr.paint();
-        for (ai, a) in agents.iter().enumerate() {
-            for (si, sc) in scenes.iter().enumerate() {
-                for (fi, t) in frames.iter().enumerate() {
+        let slot = |a: Agent| if pet::get(a).is_some() { 45.0 } else { 30.0 };
+        let render = |name: &str, (w, h): (i32, i32), frames: usize, paint: &dyn Fn(&Context, f64)| {
+            let mut out = Vec::new();
+            for f in 0..frames {
+                let mut surf = ImageSurface::create(Format::ARgb32, w, h).unwrap();
+                let cr = Context::new(&surf).unwrap();
+                paint(&cr, f as f64 / FPS);
+                drop(cr);
+                surf.flush();
+                out.extend_from_slice(&surf.data().unwrap());
+            }
+            std::fs::write(dir.join(format!("{name}-{w}x{h}-{frames}.raw")), out).unwrap();
+        };
+        let dot = |cr: &Context, x: f64, y: f64, (r, g, b): Rgb| {
+            cr.set_source_rgb(0.067, 0.071, 0.086);
+            cr.arc(x, y, 4.2, 0.0, TAU);
+            let _ = cr.fill();
+            cr.set_source_rgb(r, g, b);
+            cr.arc(x, y, 2.8, 0.0, TAU);
+            let _ = cr.fill();
+        };
+
+        // 1. the notch through a short story: everyone works, two ask for approval, results land
+        let k = 3.0; // render scale
+        let strip_w: f64 = agents.iter().map(|a| slot(*a)).sum::<f64>() + 8.0 * 3.0;
+        let (pw, ph) = (28.0 + strip_w, 36.0);
+        let (w, h) = (((pw + 40.0) * k) as i32, ((ph + 14.0) * k) as i32);
+        render("notch", (w, h), 180, &|cr, t| {
+            cr.set_source_rgb(0.17, 0.18, 0.2); // desktop
+            let _ = cr.paint();
+            cr.scale(k, k);
+            let x0 = 20.0;
+            rrect(cr, x0, -16.0, pw, ph + 16.0, 16.0);
+            cr.set_source_rgb(0.067, 0.071, 0.086);
+            let _ = cr.fill();
+            let mut x = x0 + 14.0;
+            for a in agents {
+                let (scene, d) = match (t, a) {
+                    (t, _) if t < 3.0 => (Scene::Work, None),
+                    (t, Agent::Claude | Agent::Cursor) if t < 5.4 => (Scene::Alert, None),
+                    (t, _) if t < 5.4 => (Scene::Work, None),
+                    (_, Agent::Claude) => (Scene::Work, None),
+                    (_, Agent::Antigravity) => (Scene::Sleep, Some((0.94, 0.32, 0.32))),
+                    _ => (Scene::Sleep, Some((0.24, 0.81, 0.56))),
+                };
+                let sw = slot(a);
+                cr.save().unwrap();
+                cr.translate(x, (ph - 30.0) / 2.0);
+                draw(cr, sw, 30.0, a, scene, t);
+                if let Some(c) = d {
+                    dot(cr, sw - 3.0, 27.0, c);
+                }
+                cr.restore().unwrap();
+                x += sw + 8.0;
+            }
+        });
+
+        // 2. every icon in every state
+        let (lw, cw, rh, top, k) = (150.0, 150.0, 80.0, 34.0, 2.0);
+        let scenes = [(Scene::Work, "Working"), (Scene::Alert, "Needs approval"), (Scene::Sleep, "Idle")];
+        let (w, h) = ((lw + cw * 3.0) as i32, (top + rh * 4.0) as i32);
+        render("icons", (w, h), 96, &|cr, t| {
+            cr.set_source_rgb(0.067, 0.071, 0.086);
+            let _ = cr.paint();
+            cr.select_font_face("sans-serif", gtk::cairo::FontSlant::Normal, gtk::cairo::FontWeight::Bold);
+            cr.set_font_size(14.0);
+            cr.set_source_rgb(0.54, 0.54, 0.58);
+            for (c, (_, name)) in scenes.iter().enumerate() {
+                let ext = cr.text_extents(name).unwrap();
+                cr.move_to(lw + cw * c as f64 + (cw - ext.width()) / 2.0, 22.0);
+                let _ = cr.show_text(name);
+            }
+            for (r, a) in agents.iter().enumerate() {
+                let y = top + rh * r as f64;
+                cr.set_source_rgb(0.9, 0.9, 0.92);
+                cr.move_to(16.0, y + rh / 2.0 + 5.0);
+                let _ = cr.show_text(a.label());
+                for (c, (scene, _)) in scenes.iter().enumerate() {
+                    let sw = slot(*a) * k;
                     cr.save().unwrap();
-                    cr.translate((fi as i32 * cell) as f64, ((ai * 3 + si) as i32 * cell) as f64);
-                    draw(&cr, cell as f64, cell as f64, *a, *sc, *t);
+                    cr.translate(lw + cw * c as f64 + (cw - sw) / 2.0, y + (rh - 30.0 * k) / 2.0);
+                    draw(cr, sw, 30.0 * k, *a, *scene, t);
                     cr.restore().unwrap();
                 }
             }
-        }
-        drop(cr);
-        surf.flush();
-        // raw BGRA, w×h (cairo's PNG writer needs a crate feature we don't otherwise want)
-        std::fs::write(&path, &*surf.data().unwrap()).unwrap();
-        eprintln!("wrote {w}x{h} BGRA to {path}");
+        });
+        eprintln!("wrote frames to {}", dir.display());
     }
 }
