@@ -22,7 +22,7 @@ install: build
 	install -Dm644 contrib/ainotch.svg $(ICONDIR)/ainotch.svg
 	systemctl --user daemon-reload
 	systemctl --user try-restart $(UNIT)
-	@echo "Installed $(BIN). Next: make enable && $(BIN) install-hooks"
+	@echo "Installed $(BIN). Open AI Notch from your app menu (or run $(BIN)) to connect the agents and start it."
 
 VERSION := $(shell sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)
 DIST    := ai-notch-$(VERSION)-x86_64-linux

@@ -19,8 +19,10 @@ use clap::{Parser, Subcommand};
 #[derive(Parser)]
 #[command(name = "ai-notch", version, about = "Top-center AI agent status notch for KDE Wayland")]
 struct Cli {
+    /// Without a command (as the app menu launches it): connect the installed agents,
+    /// start the notch at every login, and start it now.
     #[command(subcommand)]
-    command: Command,
+    command: Option<Command>,
 }
 
 #[derive(Subcommand)]
@@ -44,10 +46,11 @@ pub fn socket_path() -> PathBuf {
 
 fn main() -> std::process::ExitCode {
     match Cli::parse().command {
-        Command::Daemon => daemon::run(),
-        Command::Emit(args) => emit::run(args),
-        Command::Hook(args) => hook::run(args),
-        Command::Run(args) => run::run(args),
-        Command::InstallHooks => install::run(),
+        None => install::open(),
+        Some(Command::Daemon) => daemon::run(),
+        Some(Command::Emit(args)) => emit::run(args),
+        Some(Command::Hook(args)) => hook::run(args),
+        Some(Command::Run(args)) => run::run(args),
+        Some(Command::InstallHooks) => install::run(),
     }
 }

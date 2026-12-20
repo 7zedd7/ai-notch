@@ -1,6 +1,10 @@
 //! `ai-notch install-hooks`: merges notch hooks into ~/.claude/settings.json, ~/.cursor/hooks.json
 //! and Antigravity's ~/.gemini/config/hooks.json (each backed up first). Re-running replaces our
-//! entries instead of duplicating them. Codex needs no hooks: `codex_watch` reads its session logs.
+//! entries instead of duplicating them, and a file that is already up to date is not touched.
+//! Codex needs no hooks: `codex_watch` reads its session logs.
+//!
+//! `ai-notch` with no command (what the app-menu launcher runs) is `open`: connect the agents
+//! that are installed, make the notch start at every login, and start it now.
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -143,8 +147,13 @@ fn read_json(path: &Path) -> Result<Value, String> {
     }
 }
 
-/// Backs the file up (if any), then replaces it atomically.
-fn backup_and_write(path: &Path, value: &Value) -> Result<(), String> {
+/// Backs the file up (if any), then replaces it atomically. Does nothing (Ok(false)) when the
+/// file already holds `value`, so running setup again leaves no new backups.
+fn backup_and_write(path: &Path, current: &Value, value: &Value) -> Result<bool, String> {
+    if current == value && path.exists() {
+        println!("Up to date  {}", path.display());
+        return Ok(false);
+    }
     if path.exists() {
         let name = path.file_name().unwrap().to_string_lossy();
         let backup = path.with_file_name(format!("{name}.ai-notch-bak.{}", crate::emit::now_secs()));
@@ -154,25 +163,36 @@ fn backup_and_write(path: &Path, value: &Value) -> Result<(), String> {
         std::fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
     }
     let text = serde_json::to_string_pretty(value).expect("Value serializes") + "\n";
-    write_atomic(path, &text).map_err(|e| format!("cannot write {}: {e}", path.display()))
+    write_atomic(path, &text).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+    Ok(true)
 }
 
-fn install() -> Result<(), String> {
+/// `all`: also set up Claude Code when ~/.claude doesn't exist yet (the explicit
+/// `install-hooks` does; the app launcher only connects agents that are installed).
+fn install(all: bool) -> Result<(), String> {
     let home = home()?;
     let bin = binary(&home)?;
 
     // Claude Code (Cursor runs these too and is told apart by `cursor_version`)
-    let path = home.join(".claude/settings.json");
-    let merged = merge_claude(read_json(&path)?, &format!("exec {} hook claude", sh_quote(&bin)))?;
-    backup_and_write(&path, &merged)?;
-    println!("Updated     {} ({} hooks -> {})", path.display(), CLAUDE_EVENTS.len(), bin.display());
+    if all || home.join(".claude").is_dir() {
+        let path = home.join(".claude/settings.json");
+        let current = read_json(&path)?;
+        let merged = merge_claude(current.clone(), &format!("exec {} hook claude", sh_quote(&bin)))?;
+        if backup_and_write(&path, &current, &merged)? {
+            println!("Updated     {} ({} hooks -> {})", path.display(), CLAUDE_EVENTS.len(), bin.display());
+        }
+    } else {
+        println!("Skipped     Claude Code (no ~/.claude)");
+    }
 
     // Cursor native hooks, only if Cursor is installed
     if home.join(".cursor").is_dir() {
         let path = home.join(".cursor/hooks.json");
-        let merged = merge_cursor(read_json(&path)?, &format!("exec {} hook cursor", sh_quote(&bin)))?;
-        backup_and_write(&path, &merged)?;
-        println!("Updated     {} ({} hooks)", path.display(), CURSOR_EVENTS.len());
+        let current = read_json(&path)?;
+        let merged = merge_cursor(current.clone(), &format!("exec {} hook cursor", sh_quote(&bin)))?;
+        if backup_and_write(&path, &current, &merged)? {
+            println!("Updated     {} ({} hooks)", path.display(), CURSOR_EVENTS.len());
+        }
     } else {
         println!("Skipped     Cursor (no ~/.cursor)");
     }
@@ -181,9 +201,11 @@ fn install() -> Result<(), String> {
     let gemini = home.join(".gemini");
     if ["config", "antigravity", "antigravity-ide", "antigravity-cli", "antigravity-acp"].iter().any(|d| gemini.join(d).is_dir()) {
         let path = gemini.join("config/hooks.json");
-        let merged = merge_antigravity(read_json(&path)?, &bin)?;
-        backup_and_write(&path, &merged)?;
-        println!("Updated     {} (4 hooks; for long builds also: ai-notch run --agent antigravity -- <cmd>)", path.display());
+        let current = read_json(&path)?;
+        let merged = merge_antigravity(current.clone(), &bin)?;
+        if backup_and_write(&path, &current, &merged)? {
+            println!("Updated     {} (4 hooks; for long builds also: ai-notch run --agent antigravity -- <cmd>)", path.display());
+        }
     } else {
         println!("Skipped     Antigravity (no ~/.gemini/config or ~/.gemini/antigravity*); use `ai-notch run --agent antigravity -- <cmd>`");
     }
@@ -193,8 +215,26 @@ fn install() -> Result<(), String> {
     Ok(())
 }
 
+/// What clicking "AI Notch" in the app menu does.
+pub fn open() -> ExitCode {
+    // a hook file we can't update (e.g. invalid JSON) must not keep the notch from starting
+    if let Err(e) = install(false) {
+        eprintln!("ai-notch: could not connect every agent: {e}");
+    }
+    // enable: start at every login; --now: start it now (a no-op if it is already running)
+    let started = std::process::Command::new("systemctl")
+        .args(["--user", "enable", "--now", "app-ainotch.service"])
+        .status()
+        .is_ok_and(|s| s.success());
+    if started {
+        return ExitCode::SUCCESS;
+    }
+    // no systemd unit installed (e.g. run from a build tree): run the notch in this process
+    crate::daemon::run()
+}
+
 pub fn run() -> ExitCode {
-    match install() {
+    match install(true) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("ai-notch install-hooks: {e}");
@@ -208,6 +248,19 @@ mod tests {
     use super::*;
 
     const CMD: &str = "exec '/x/ai-notch' hook claude";
+
+    #[test]
+    fn up_to_date_file_is_left_alone() {
+        let dir = std::env::temp_dir().join(format!("ai-notch-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        let v = merge_claude(json!({}), CMD).unwrap();
+        assert!(backup_and_write(&path, &json!({}), &v).unwrap()); // new file: written, nothing to back up
+        assert!(!backup_and_write(&path, &v, &v).unwrap()); // same again: untouched
+        let files = std::fs::read_dir(&dir).unwrap().count();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(files, 1, "no backup made for an unchanged file");
+    }
 
     #[test]
     fn cursor_merge_keeps_user_hooks_and_is_idempotent() {

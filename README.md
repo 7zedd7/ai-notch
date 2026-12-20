@@ -37,39 +37,26 @@ When Claude finishes, it hops once with a green ring; on an error it shakes and 
 
 ## Install
 
-### Arch Linux package (recommended on Arch)
+Install it, then open **AI Notch** from your app menu, like any other app. On that first open it connects the agents you have installed, appears at the top centre of the screen, and from then on starts by itself at every login. Restart any Claude Code / Grok Build / Antigravity session that was already running so it picks up the connection.
 
-Installs ai-notch system-wide like any other app: launcher entry, icon and systemd user unit, and `pacman -R ai-notch` removes it cleanly.
+### Arch Linux
 
 ```bash
 sudo pacman -U https://github.com/7zedd7/ai-notch/releases/download/v0.1.1/ai-notch-0.1.1-1-x86_64.pkg.tar.zst
 ```
 
-Or build the package yourself from source:
+That's it: open AI Notch from the app menu. `sudo pacman -R ai-notch` removes it. If you installed an earlier copy into `~/.local`, remove it first (`rm ~/.local/bin/ai-notch ~/.config/systemd/user/app-ainotch.service`) so it doesn't shadow the package.
 
-```bash
-git clone https://github.com/7zedd7/ai-notch.git
-cd ai-notch/packaging/arch
-makepkg -si                     # builds from the release source, runs the tests, installs with pacman
-```
+To build the package yourself instead: `git clone https://github.com/7zedd7/ai-notch.git && cd ai-notch/packaging/arch && makepkg -si`.
 
-Then, once, as your own user:
+### Other distros (x86_64)
 
-```bash
-systemctl --user enable --now app-ainotch.service   # start the notch now and at every login
-ai-notch install-hooks                              # connect Claude Code, Grok Build / Cursor and Antigravity
-```
-
-If you installed an earlier copy into `~/.local`, remove it first (`rm ~/.local/bin/ai-notch ~/.config/systemd/user/app-ainotch.service`) so it doesn't shadow the package.
-
-### Prebuilt binary (x86_64)
-
-Needs `gtk4` and `gtk4-layer-shell` (above) and glibc 2.39 or newer (Arch, Fedora 40+, Ubuntu 24.04+).
+Needs `gtk4` and `gtk4-layer-shell` (above) and glibc 2.39 or newer (Fedora 40+, Ubuntu 24.04+).
 
 ```bash
 curl -LO https://github.com/7zedd7/ai-notch/releases/latest/download/ai-notch-0.1.1-x86_64-linux.tar.gz
 tar -xzf ai-notch-0.1.1-x86_64-linux.tar.gz
-./ai-notch-0.1.1-x86_64-linux/install.sh   # installs to ~/.local, starts the notch, connects the agents
+./ai-notch-0.1.1-x86_64-linux/install.sh   # installs to ~/.local (no root) and opens it once
 ```
 
 ### From source
@@ -77,16 +64,18 @@ tar -xzf ai-notch-0.1.1-x86_64-linux.tar.gz
 ```bash
 git clone https://github.com/7zedd7/ai-notch.git
 cd ai-notch
-make install                    # builds, installs to ~/.local/bin, adds the systemd user unit + desktop entry
-make enable                     # start the notch now and at every login
-~/.local/bin/ai-notch install-hooks   # connect Claude Code, Grok Build / Cursor and Antigravity
+make install                    # builds and installs to ~/.local, with the app-menu entry
 ```
 
-Then restart any running Claude Code / Grok Build / Antigravity sessions so they load the hooks. The notch appears at the top centre of the screen.
+Then open AI Notch from the app menu (or run `ai-notch`). To update later: `git pull && make install` (the running notch restarts on the new build).
 
-To update later: `git pull && make install` (the running notch restarts on the new build).
+### Quitting
 
-`install-hooks` connects the agents. It always backs a file up (`*.ai-notch-bak.<time>`) before changing it, keeps your existing hooks, and refuses to touch a file that isn't valid JSON:
+Right-click **AI Notch** in the app menu: **Quit** closes it until the next login; **Quit and Don't Start at Login** turns it off until you open it again.
+
+### What "connecting the agents" changes
+
+Opening the app (or `ai-notch install-hooks`) adds the hooks. It always backs a file up (`*.ai-notch-bak.<time>`) before changing it, keeps your existing hooks, leaves a file alone when it is already set up, and refuses to touch a file that isn't valid JSON:
 
 | Agent | How it is detected |
 |---|---|
@@ -120,6 +109,7 @@ layer = "top"           # "top": hidden under fullscreen apps; "overlay": above 
 ## Other commands
 
 ```bash
+ai-notch                                      # same as opening it from the app menu
 ai-notch run --agent custom -- cargo build    # show any long command in the notch
 ai-notch emit --agent claude --session demo --state thinking   # send a raw event
 ```

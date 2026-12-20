@@ -1,11 +1,10 @@
 _next_steps() {
   cat <<'MSG'
-==> ai-notch: run these once as your own user (not root):
-      systemctl --user enable --now app-ainotch.service
-      ai-notch install-hooks
-    then restart running Claude Code / Grok Build / Antigravity sessions.
-    If you used the old ~/.local install, remove it first so it doesn't shadow
-    the package: rm ~/.local/bin/ai-notch ~/.config/systemd/user/app-ainotch.service
+==> ai-notch: open "AI Notch" from your app menu. It connects your installed agents
+    (Claude Code, Grok Build, Antigravity; ChatGPT needs nothing), starts the notch and
+    turns on start-at-login. Then restart running agent sessions to load the hooks.
+    If you used the old ~/.local install, remove it first so it doesn't shadow the
+    package: rm ~/.local/bin/ai-notch ~/.config/systemd/user/app-ainotch.service
 MSG
 }
 
@@ -18,6 +17,7 @@ post_upgrade() {
 }
 
 pre_remove() {
+  echo "==> ai-notch: as your user, run: systemctl --user disable --now app-ainotch.service"
   echo "==> ai-notch: the agent hooks stay in place; restore the *.ai-notch-bak.* backup next to"
   echo "    ~/.claude/settings.json, ~/.cursor/hooks.json and ~/.gemini/config/hooks.json to remove them."
 }
