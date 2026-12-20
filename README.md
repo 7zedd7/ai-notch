@@ -42,6 +42,12 @@ When Claude finishes, it hops once with a green ring; on an error it shakes and 
 Installs ai-notch system-wide like any other app: launcher entry, icon and systemd user unit, and `pacman -R ai-notch` removes it cleanly.
 
 ```bash
+sudo pacman -U https://github.com/7zedd7/ai-notch/releases/download/v0.1.1/ai-notch-0.1.1-1-x86_64.pkg.tar.zst
+```
+
+Or build the package yourself from source:
+
+```bash
 git clone https://github.com/7zedd7/ai-notch.git
 cd ai-notch/packaging/arch
 makepkg -si                     # builds from the release source, runs the tests, installs with pacman
