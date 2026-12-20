@@ -42,7 +42,7 @@ Install it, then open **AI Notch** from your app menu, like any other app. On th
 ### Arch Linux
 
 ```bash
-sudo pacman -U https://github.com/7zedd7/ai-notch/releases/download/v0.1.1/ai-notch-0.1.1-1-x86_64.pkg.tar.zst
+sudo pacman -U https://github.com/7zedd7/ai-notch/releases/download/v0.1.2/ai-notch-0.1.2-1-x86_64.pkg.tar.zst
 ```
 
 That's it: open AI Notch from the app menu. `sudo pacman -R ai-notch` removes it. If you installed an earlier copy into `~/.local`, remove it first (`rm ~/.local/bin/ai-notch ~/.config/systemd/user/app-ainotch.service`) so it doesn't shadow the package.
@@ -54,9 +54,9 @@ To build the package yourself instead: `git clone https://github.com/7zedd7/ai-n
 Needs `gtk4` and `gtk4-layer-shell` (above) and glibc 2.39 or newer (Fedora 40+, Ubuntu 24.04+).
 
 ```bash
-curl -LO https://github.com/7zedd7/ai-notch/releases/latest/download/ai-notch-0.1.1-x86_64-linux.tar.gz
-tar -xzf ai-notch-0.1.1-x86_64-linux.tar.gz
-./ai-notch-0.1.1-x86_64-linux/install.sh   # installs to ~/.local (no root) and opens it once
+curl -LO https://github.com/7zedd7/ai-notch/releases/latest/download/ai-notch-0.1.2-x86_64-linux.tar.gz
+tar -xzf ai-notch-0.1.2-x86_64-linux.tar.gz
+./ai-notch-0.1.2-x86_64-linux/install.sh   # installs to ~/.local (no root) and opens it once
 ```
 
 ### From source

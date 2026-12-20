@@ -1,6 +1,6 @@
 [package]
 name = "ai-notch"
-version = "0.1.1"
+version = "0.1.2"
 license = "MIT"
 description = "Top-centre AI agent status notch for KDE Plasma 6 Wayland"
 repository = "https://github.com/7zedd7/ai-notch"
