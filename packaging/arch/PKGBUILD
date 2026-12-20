@@ -1,6 +1,6 @@
 # Maintainer: 7Zedd7 <104027755+7zedd7@users.noreply.github.com>
 pkgname=ai-notch
-pkgver=0.1.1
+pkgver=0.1.2
 pkgrel=1
 pkgdesc="A dynamic island for your AI coding agents (Claude Code, ChatGPT/Codex, Grok Build, Antigravity) on KDE Plasma 6 Wayland"
 arch=('x86_64')
@@ -10,7 +10,7 @@ depends=('gtk4' 'gtk4-layer-shell' 'gcc-libs' 'glibc')
 makedepends=('cargo')
 install=ai-notch.install
 source=("$pkgname-$pkgver.tar.gz::$url/archive/v$pkgver.tar.gz")
-sha256sums=('79b805e8c5bc0cf7a2a99f504d144ffe16336c330f5a957f9b9463a3edcceefa')
+sha256sums=('813c4870bcfb63b7d7e0fecc0f4466614cb7d9925477f3855510ba4b9e861891')
 
 prepare() {
   cd "$pkgname-$pkgver"

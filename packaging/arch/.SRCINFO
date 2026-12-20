@@ -1,6 +1,6 @@
 pkgbase = ai-notch
 	pkgdesc = A dynamic island for your AI coding agents (Claude Code, ChatGPT/Codex, Grok Build, Antigravity) on KDE Plasma 6 Wayland
-	pkgver = 0.1.1
+	pkgver = 0.1.2
 	pkgrel = 1
 	url = https://github.com/7zedd7/ai-notch
 	install = ai-notch.install
@@ -11,7 +11,7 @@ pkgbase = ai-notch
 	depends = gtk4-layer-shell
 	depends = gcc-libs
 	depends = glibc
-	source = ai-notch-0.1.1.tar.gz::https://github.com/7zedd7/ai-notch/archive/v0.1.1.tar.gz
-	sha256sums = 79b805e8c5bc0cf7a2a99f504d144ffe16336c330f5a957f9b9463a3edcceefa
+	source = ai-notch-0.1.2.tar.gz::https://github.com/7zedd7/ai-notch/archive/v0.1.2.tar.gz
+	sha256sums = 813c4870bcfb63b7d7e0fecc0f4466614cb7d9925477f3855510ba4b9e861891
 
 pkgname = ai-notch
