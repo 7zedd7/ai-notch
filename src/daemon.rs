@@ -11,7 +11,6 @@ use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 use crate::config::{self, Config, LayerChoice};
 use crate::indicator;
 use crate::mascot::{self, Scene};
-use crate::pet;
 use crate::state::{Agent, Event, Op, State, Store, fmt_elapsed};
 
 /// Compact pill = a strip of agent icons; the expanded pill carries the words.
@@ -217,12 +216,27 @@ fn icon_area(width: i32, size: i32, dot: Option<State>, agent: impl Fn() -> (Age
     a
 }
 
-/// Mascot scene: typing while working, jumping while it waits for approval, asleep otherwise.
-fn scene_for(op: Op) -> Scene {
+/// Mascot scene: typing while working, jumping while it waits for approval, a short done / error
+/// flash, asleep otherwise. `since`: when that state began.
+fn scene_for(op: Op, since: Instant) -> Scene {
     match op {
         Op::Approval => Scene::Alert,
-        Op::Idle | Op::Done | Op::Error => Scene::Sleep,
+        Op::Done => Scene::done(since),
+        Op::Error => Scene::error(since),
+        Op::Idle => Scene::Sleep,
         _ => Scene::Work,
+    }
+}
+
+/// A strip icon's scene: approval first, then working, then a fresh done / error.
+fn strip_scene(live: bool, status: Option<State>, since: Option<Instant>) -> Scene {
+    let since = since.unwrap_or_else(Instant::now);
+    match (live, status) {
+        (_, Some(State::NeedsApproval)) => Scene::Alert,
+        (true, _) => Scene::Work,
+        (_, Some(State::Done)) => Scene::done(since),
+        (_, Some(State::Error)) => Scene::error(since),
+        _ => Scene::Sleep,
     }
 }
 
@@ -232,8 +246,8 @@ impl Notch {
         let icon = {
             let top = top.clone();
             icon_area(20, 20, None, move || {
-                let (op, agent, _) = top.get();
-                (agent, scene_for(op))
+                let (op, agent, since) = top.get();
+                (agent, scene_for(op, since))
             })
         };
         let indicator = gtk::DrawingArea::new();
@@ -459,6 +473,9 @@ impl Notch {
             if store.animating(now) {
                 return ControlFlow::Continue;
             }
+            // one last frame, so a done / error flash ends on its settled pose
+            me.icon.queue_draw();
+            me.live_icons.borrow().iter().for_each(|i| i.queue_draw());
             me.anim.take();
             ControlFlow::Break
         });
@@ -527,18 +544,14 @@ impl Notch {
             }
             let mut strip_w = 0;
             for i in &icons {
-                let agent = i.agent;
-                let scene = match (i.live, i.status) {
-                    (_, Some(State::NeedsApproval)) => Scene::Alert,
-                    (true, _) => Scene::Work,
-                    _ => Scene::Sleep,
-                };
+                let (agent, live, status, since) = (i.agent, i.live, i.status, i.since);
+                let scene = strip_scene(live, status, since);
                 // the alert mascot already jumps and shows "!", so no amber dot on top of it
                 let dot = i.status.filter(|_| scene != Scene::Alert);
-                // sprite pets are wider than tall: give them a wider slot so they are not shrunk
-                let width = if pet::get(agent).is_some() { STRIP_ICON * 3 / 2 } else { STRIP_ICON };
+                // sprite icons are wider than tall: give them a wider slot so they are not shrunk
+                let width = if mascot::wide(agent) { STRIP_ICON * 3 / 2 } else { STRIP_ICON };
                 strip_w += width + if strip_w > 0 { STRIP_GAP } else { 0 };
-                let area = icon_area(width, STRIP_ICON, dot, move || (agent, scene));
+                let area = icon_area(width, STRIP_ICON, dot, move || (agent, strip_scene(live, status, since)));
                 area.set_tooltip_text(Some(agent.label()));
                 if scene != Scene::Sleep {
                     live_icons.push(area.clone());
@@ -569,8 +582,9 @@ impl Notch {
 
                 let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
                 let agent = s.agent;
-                let scene = scene_for(s.state.op(s.tool_name.as_deref()));
-                let icon = icon_area(if pet::get(agent).is_some() { 26 } else { 18 }, 18, None, move || (agent, scene));
+                let (op, since) = (s.state.op(s.tool_name.as_deref()), s.since);
+                let scene = scene_for(op, since);
+                let icon = icon_area(if mascot::wide(agent) { 26 } else { 18 }, 18, None, move || (agent, scene_for(op, since)));
                 if scene != Scene::Sleep {
                     live_icons.push(icon.clone());
                 }

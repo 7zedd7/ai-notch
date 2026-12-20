@@ -1,12 +1,14 @@
-//! Agent icons. Claude (and ChatGPT, when the ChatGPT app has a pet downloaded) are animated
-//! sprite-sheet pets (see `pet.rs`); the rest are vector marks animated with cairo:
+//! Agent icons. Claude is three 2D sprites moved with cairo (`claude.rs`); ChatGPT, when the
+//! ChatGPT app has a pet downloaded, is an animated sprite-sheet pet (`pet.rs`); the rest are
+//! vector marks animated with cairo:
 //! Grok Build's (Cursor's) cube, Antigravity's rainbow arch, a terminal-faced bot for ChatGPT without a pet.
 use std::f64::consts::{PI, TAU};
+use std::time::Instant;
 
 use gtk::cairo::{Context, LinearGradient};
 
-use crate::pet;
-use crate::state::Agent;
+use crate::state::{Agent, DONE_FLASH};
+use crate::{claude, pet};
 
 type Rgb = (f64, f64, f64);
 
@@ -19,6 +21,25 @@ pub enum Scene {
     Work,
     /// waiting for the user's approval
     Alert,
+    /// just finished / just failed: seconds since then, capped at DONE_FLASH (Claude plays these;
+    /// the other icons show them as Sleep)
+    Done(f64),
+    Error(f64),
+}
+
+impl Scene {
+    pub fn done(since: Instant) -> Scene {
+        Scene::Done(since.elapsed().min(DONE_FLASH).as_secs_f64())
+    }
+
+    pub fn error(since: Instant) -> Scene {
+        Scene::Error(since.elapsed().min(DONE_FLASH).as_secs_f64())
+    }
+}
+
+/// Icons drawn from a wide image (Claude's sprites, sprite-sheet pets) get a wider slot.
+pub fn wide(agent: Agent) -> bool {
+    agent == Agent::Claude || pet::get(agent).is_some()
 }
 
 const BANG: Rgb = (1.0, 0.45, 0.10);
@@ -26,7 +47,7 @@ const BANG: Rgb = (1.0, 0.45, 0.10);
 /// Vertical offset (fraction of the icon) for the scene: a work bob, or two quick hops then a rest.
 fn hop(scene: Scene, t: f64, bob: f64) -> f64 {
     match scene {
-        Scene::Sleep => 0.0,
+        Scene::Sleep | Scene::Done(_) | Scene::Error(_) => 0.0,
         Scene::Work => (t * TAU / 1.2).sin() * bob,
         Scene::Alert => {
             let p = (t % 1.6) / 1.6;
@@ -40,6 +61,10 @@ pub fn draw(cr: &Context, w: f64, h: f64, agent: Agent, scene: Scene, t: f64) {
     if let Some(p) = pet::get(agent) {
         return p.draw(cr, w, h, scene, t);
     }
+    if agent == Agent::Claude {
+        return claude::draw(cr, w, h, scene, t);
+    }
+    let scene = if matches!(scene, Scene::Done(_) | Scene::Error(_)) { Scene::Sleep } else { scene };
     let s = w.min(h);
     cr.save().ok();
     // a unit square, centred; marks draw in 0..1
@@ -50,7 +75,7 @@ pub fn draw(cr: &Context, w: f64, h: f64, agent: Agent, scene: Scene, t: f64) {
         Agent::Cursor => cube(cr, scene, t),
         Agent::Antigravity => arch(cr, scene, t),
         Agent::Codex => bot(cr, scene, t),
-        Agent::Claude | Agent::Custom => ring(cr, agent, scene, t),
+        Agent::Claude | Agent::Custom => ring(cr, agent, scene, t), // Claude: unreachable, drawn above
     }
     if scene == Scene::Alert && (t % 1.6) / 1.6 < 0.75 {
         cr.set_source_rgb(BANG.0, BANG.1, BANG.2);
@@ -239,7 +264,7 @@ fn bot(cr: &Context, scene: Scene, t: f64) {
     cr.set_source_rgb(ink.0, ink.1, ink.2);
     cr.set_line_width(0.055);
     match scene {
-        Scene::Sleep => {
+        Scene::Sleep | Scene::Done(_) | Scene::Error(_) => {
             // closed, smiling-asleep eyes
             for cx in [0.38, 0.62] {
                 cr.arc(cx, 0.31, 0.06, 0.15 * PI, 0.85 * PI);
@@ -288,7 +313,7 @@ mod tests {
         let surf = gtk::cairo::ImageSurface::create(gtk::cairo::Format::ARgb32, 24, 24).unwrap();
         let cr = Context::new(&surf).unwrap();
         for a in [Agent::Claude, Agent::Codex, Agent::Cursor, Agent::Antigravity, Agent::Custom] {
-            for s in [Scene::Sleep, Scene::Work, Scene::Alert] {
+            for s in [Scene::Sleep, Scene::Work, Scene::Alert, Scene::Done(0.3), Scene::Error(0.7)] {
                 for t in [0.0, 0.1, 0.7, 1.31, 9.9] {
                     draw(&cr, 24.0, 24.0, a, s, t);
                 }
@@ -314,7 +339,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         const FPS: f64 = 20.0;
         let agents = [Agent::Claude, Agent::Codex, Agent::Cursor, Agent::Antigravity];
-        let slot = |a: Agent| if pet::get(a).is_some() { 45.0 } else { 30.0 };
+        let slot = |a: Agent| if wide(a) { 45.0 } else { 30.0 };
         let render = |name: &str, (w, h): (i32, i32), frames: usize, paint: &dyn Fn(&Context, f64)| {
             let mut out = Vec::new();
             for f in 0..frames {
@@ -355,7 +380,9 @@ mod tests {
                     (t, _) if t < 3.0 => (Scene::Work, None),
                     (t, Agent::Claude | Agent::Cursor) if t < 5.4 => (Scene::Alert, None),
                     (t, _) if t < 5.4 => (Scene::Work, None),
-                    (_, Agent::Claude) => (Scene::Work, None),
+                    (t, Agent::Claude) if t < 6.6 => (Scene::Work, None),
+                    (t, Agent::Claude) => (Scene::Done((t - 6.6).min(0.7)), Some((0.24, 0.81, 0.56))),
+                    (t, Agent::Antigravity) if t < 6.6 => (Scene::Error((t - 5.4).min(0.7)), Some((0.94, 0.32, 0.32))),
                     (_, Agent::Antigravity) => (Scene::Sleep, Some((0.94, 0.32, 0.32))),
                     _ => (Scene::Sleep, Some((0.24, 0.81, 0.56))),
                 };
@@ -372,9 +399,9 @@ mod tests {
         });
 
         // 2. every icon in every state
-        let (lw, cw, rh, top, k) = (150.0, 150.0, 80.0, 34.0, 2.0);
-        let scenes = [(Scene::Work, "Working"), (Scene::Alert, "Needs approval"), (Scene::Sleep, "Idle")];
-        let (w, h) = ((lw + cw * 3.0) as i32, (top + rh * 4.0) as i32);
+        let (lw, cw, rh, top, k) = (150.0, 130.0, 80.0, 34.0, 2.0);
+        let scenes = [(Scene::Work, "Working"), (Scene::Alert, "Approval"), (Scene::Done(0.0), "Done"), (Scene::Error(0.0), "Error"), (Scene::Sleep, "Idle")];
+        let (w, h) = ((lw + cw * scenes.len() as f64) as i32, (top + rh * 4.0) as i32);
         render("icons", (w, h), 96, &|cr, t| {
             cr.set_source_rgb(0.067, 0.071, 0.086);
             let _ = cr.paint();
@@ -391,11 +418,22 @@ mod tests {
                 cr.set_source_rgb(0.9, 0.9, 0.92);
                 cr.move_to(16.0, y + rh / 2.0 + 5.0);
                 let _ = cr.show_text(a.label());
+                cr.new_path(); // show_text leaves a current point
                 for (c, (scene, _)) in scenes.iter().enumerate() {
                     let sw = slot(*a) * k;
+                    // done / error replay their 0.7 s flash every 2 s; the others get the status dot the strip shows
+                    let (scene, d) = match scene {
+                        Scene::Done(_) => (Scene::Done((t % 2.0).min(0.7)), Some((0.24, 0.81, 0.56))),
+                        Scene::Error(_) => (Scene::Error((t % 2.0).min(0.7)), Some((0.94, 0.32, 0.32))),
+                        s => (*s, None),
+                    };
                     cr.save().unwrap();
                     cr.translate(lw + cw * c as f64 + (cw - sw) / 2.0, y + (rh - 30.0 * k) / 2.0);
-                    draw(cr, sw, 30.0 * k, *a, *scene, t);
+                    draw(cr, sw, 30.0 * k, *a, scene, t);
+                    if let Some(c) = d.filter(|_| *a != Agent::Claude) {
+                        cr.scale(k, k);
+                        dot(cr, sw / k - 3.0, 27.0, c);
+                    }
                     cr.restore().unwrap();
                 }
             }

@@ -131,6 +131,8 @@ pub struct StripIcon {
     pub live: bool,
     /// needs the user's eye: approval / error / done (shown as a coloured dot)
     pub status: Option<State>,
+    /// when the session behind `status` entered that state
+    pub since: Option<Instant>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -271,14 +273,15 @@ impl Store {
             .filter_map(|agent| {
                 let mine = || self.sessions.values().filter(move |s| s.agent == agent);
                 let present = open(agent) || mine().any(|s| s.state != State::Idle || s.pid.is_some());
+                // most urgent thing waiting for the user (Ord: approval > error > done)
+                let urgent = mine()
+                    .filter(|s| matches!(s.state, State::NeedsApproval | State::Error | State::Done))
+                    .max_by_key(|s| s.state);
                 present.then(|| StripIcon {
                     agent,
                     live: mine().any(|s| matches!(s.state, State::Thinking | State::ToolRunning)),
-                    // most urgent thing waiting for the user (Ord: approval > error > done)
-                    status: mine()
-                        .map(|s| s.state)
-                        .filter(|st| matches!(st, State::NeedsApproval | State::Error | State::Done))
-                        .max(),
+                    status: urgent.map(|s| s.state),
+                    since: urgent.map(|s| s.since),
                 })
             })
             .collect()

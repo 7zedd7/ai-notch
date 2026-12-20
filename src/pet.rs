@@ -1,6 +1,6 @@
 //! Animated sprite-sheet mascots in the ChatGPT "pets" layout: 8 columns of cells with a
-//! 192:208 aspect ratio, one animation per row (we use 0 idle, 6 waiting, 7 running). Claude's sheet is bundled; any agent can be overridden with
-//! `~/.config/ai-notch/pets/<agent>.png|webp`, and a pet sheet under `~/.codex/pets` is used for
+//! 192:208 aspect ratio, one animation per row (we use 0 idle, 6 waiting, 7 running). Any agent can
+//! be given one with `~/.config/ai-notch/pets/<agent>.png|webp`, and a pet sheet under `~/.codex/pets` is used for
 //! ChatGPT / Codex automatically. Frames are cropped and downscaled once at load, so a sheet costs
 //! a few hundred KB, not the 14 MB of a full-size atlas.
 use std::cell::RefCell;
@@ -11,12 +11,10 @@ use std::rc::Rc;
 
 use gtk::cairo::{Context, Format, ImageSurface};
 use gtk::gdk_pixbuf::{InterpType, Pixbuf};
-use gtk::{gio, glib};
 
 use crate::mascot::Scene;
 use crate::state::Agent;
 
-const CLAUDE_SHEET: &[u8] = include_bytes!("../assets/pets/claude.png");
 /// Frames are stored at this height (px), enough for a 24 px icon at 2× scale.
 const STORE_H: i32 = 56;
 
@@ -82,7 +80,7 @@ impl Pet {
         let row = match scene {
             Scene::Work => RUNNING,
             Scene::Alert => WAITING,
-            Scene::Sleep => IDLE,
+            Scene::Sleep | Scene::Done(_) | Scene::Error(_) => IDLE,
         };
         let Some(frames) = self.rows.get(&row).or_else(|| self.rows.get(&IDLE)) else { return };
         let i = if scene == Scene::Sleep { 0 } else { frame_at(row, frames.len(), t) };
@@ -135,7 +133,7 @@ fn opaque_bounds(p: &Pixbuf) -> Option<(i32, i32, i32, i32)> {
 }
 
 /// RGBA pixbuf -> premultiplied ARGB32 cairo surface.
-fn to_surface(p: &Pixbuf) -> Option<ImageSurface> {
+pub fn to_surface(p: &Pixbuf) -> Option<ImageSurface> {
     let (w, h, stride, n) = (p.width(), p.height(), p.rowstride() as usize, p.n_channels() as usize);
     let src = p.read_pixel_bytes();
     let mut surf = ImageSurface::create(Format::ARgb32, w, h).ok()?;
@@ -221,10 +219,6 @@ fn load(agent: Agent) -> Option<Pet> {
         }
     }
     match agent {
-        Agent::Claude => {
-            let stream = gio::MemoryInputStream::from_bytes(&glib::Bytes::from_static(CLAUDE_SHEET));
-            Pet::from_pixbuf(&Pixbuf::from_stream(&stream, gio::Cancellable::NONE).ok()?)
-        }
         Agent::Codex => codex_pet(),
         _ => None,
     }
@@ -244,9 +238,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn bundled_claude_sheet_loads_every_scene() {
-        let stream = gio::MemoryInputStream::from_bytes(&glib::Bytes::from_static(CLAUDE_SHEET));
-        let pet = Pet::from_pixbuf(&Pixbuf::from_stream(&stream, gio::Cancellable::NONE).unwrap()).unwrap();
+    fn sprite_sheet_loads_every_scene() {
+        // a synthetic sheet: 8 columns × 8 rows of opaque 192×208 cells
+        let sheet = Pixbuf::new(gtk::gdk_pixbuf::Colorspace::Rgb, true, 8, 8 * 192, 8 * 208).unwrap();
+        sheet.fill(0xe07a5fff);
+        let pet = Pet::from_pixbuf(&sheet).unwrap();
         for row in [IDLE, WAITING, RUNNING] {
             assert!(pet.rows.get(&row).is_some_and(|f| !f.is_empty()), "row {row}");
             assert!(pet.rows[&row].iter().all(|f| f.height() == STORE_H));

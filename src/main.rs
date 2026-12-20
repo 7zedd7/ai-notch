@@ -1,5 +1,6 @@
 mod codex_watch;
 mod config;
+mod claude;
 mod daemon;
 mod emit;
 mod hook;

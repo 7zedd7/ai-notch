@@ -10,14 +10,16 @@ A small "dynamic island" for **KDE Plasma 6 on Wayland** that shows what your AI
 - **Never in the way:** above normal windows but hidden under fullscreen video and games, doesn't reserve screen space, never takes keyboard focus, and clicks next to the pill go straight through.
 - **Cheap:** event-driven, no polling. 0% CPU and ~30 MB of memory when idle; animations only run while something is happening (about 2–3% of one core with four agents busy at once).
 
-<p align="center"><img src="assets/showcase-icons.gif" alt="Every agent icon in its working, needs-approval and idle states" width="600"></p>
+<p align="center"><img src="assets/showcase-icons.gif" alt="Every agent icon working, asking for approval, done, failed and idle" width="650"></p>
 
 | Icon | Agent | Working | Needs approval | Idle |
 |---|---|---|---|---|
-| **Clawd** (hand-painted, from [ClaudeAnimationBase](https://github.com/JohnHeibel/ClaudeAnimationBase)) | Claude Code | bright and bouncing, thinking `...` | surprised, with `!` | dimmed, sleepy `z` |
+| **Clawd**, a little terracotta robot | Claude Code | scuttles and hops while its `...` types, a glow beating behind it | claws up with `!`, hops, pulsing amber ring | asleep with `zZ`, dimmed |
 | your **ChatGPT pet**, or a blue terminal-faced bot | ChatGPT / Codex | walks and swings its arms, `>_` typing on its face | waves, with `!` | eyes closed |
 | hexagon cube | Grok Build (Cursor) | rocks, with a light sweeping its facet | hops with `!` | dimmed |
 | rainbow arch | Antigravity | the rainbow streams across the arch | hops with `!` | dimmed |
+
+When Claude finishes, it hops once with a green ring; on an error it shakes and turns red. Then it holds still until you've seen it.
 
 **Pets:** any sprite sheet in the ChatGPT pets layout (8 columns of 192×208 cells; rows 0 idle, 6 waiting, 7 running) works as an icon. Pets you download in the ChatGPT app (`~/.codex/pets`) are used for ChatGPT automatically. To give any agent a pet, drop the sheet in `~/.config/ai-notch/pets/<agent>.png` (`claude`, `codex`, `cursor`, `antigravity`, `custom`) and restart the daemon. WebP sheets need `webp-pixbuf-loader`.
 
@@ -116,7 +118,6 @@ Hooks are left in place; restore the `*.ai-notch-bak.*` backup next to each sett
 ## Acknowledgments
 
 - **[CodeIsland](https://github.com/wxtsky/CodeIsland)** by [@wxtsky](https://github.com/wxtsky) (MIT) — the macOS app this project is modelled on. Its source showed us how to classify tool calls into operations (command / edit / read / search / web / delegate) with per-operation animations, how Cursor's and Antigravity's hook systems are shaped, and the idea of a mascot per agent. ai-notch's code is our own; no CodeIsland artwork is included.
-- **[ClaudeAnimationBase](https://github.com/JohnHeibel/ClaudeAnimationBase)** by John Heibel (MIT) — Clawd's hand-painted emotion sheet. `assets/pets/claude.png` is cut from its `docs/emotions.webp` by `tools/make_claude_sheet.py`; its license is in `assets/pets/LICENSE-claude-sheet`.
 - **[claude-island](https://github.com/farouqaldori/claude-island)** by [@farouqaldori](https://github.com/farouqaldori) — the original idea of putting AI agent status in a notch, credited by CodeIsland.
 - **[gtk4-rs](https://github.com/gtk-rs/gtk4-rs)** and **[gtk4-layer-shell](https://github.com/wmww/gtk4-layer-shell)** (and its [Rust bindings](https://github.com/pentamassiv/gtk4-layer-shell-gir)), which make a layer-shell overlay possible.
 - **[clap](https://github.com/clap-rs/clap)**, **[serde](https://github.com/serde-rs/serde)** / **[serde_json](https://github.com/serde-rs/json)**, **[toml](https://github.com/toml-rs/toml)** and **[libc](https://github.com/rust-lang/libc)** — the Rust crates everything else stands on.

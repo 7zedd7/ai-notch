@@ -32,7 +32,6 @@ dist: build
 	rm -rf target/dist && mkdir -p target/dist/$(DIST)
 	cp target/release/ai-notch contrib/install.sh contrib/$(UNIT) contrib/ainotch.desktop contrib/ainotch.svg \
 		README.md LICENSE target/dist/$(DIST)/
-	cp assets/pets/LICENSE-claude-sheet target/dist/$(DIST)/
 	tar -C target/dist -czf target/dist/$(DIST).tar.gz $(DIST)
 	cd target/dist && sha256sum $(DIST).tar.gz > $(DIST).tar.gz.sha256
 	@echo "Built target/dist/$(DIST).tar.gz"
