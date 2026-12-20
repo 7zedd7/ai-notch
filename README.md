@@ -42,9 +42,9 @@ When Claude finishes, it hops once with a green ring; on an error it shakes and 
 Needs `gtk4` and `gtk4-layer-shell` (above) and glibc 2.39 or newer (Arch, Fedora 40+, Ubuntu 24.04+).
 
 ```bash
-curl -LO https://github.com/7zedd7/ai-notch/releases/latest/download/ai-notch-0.1.0-x86_64-linux.tar.gz
-tar -xzf ai-notch-0.1.0-x86_64-linux.tar.gz
-./ai-notch-0.1.0-x86_64-linux/install.sh   # installs to ~/.local, starts the notch, connects the agents
+curl -LO https://github.com/7zedd7/ai-notch/releases/latest/download/ai-notch-0.1.1-x86_64-linux.tar.gz
+tar -xzf ai-notch-0.1.1-x86_64-linux.tar.gz
+./ai-notch-0.1.1-x86_64-linux/install.sh   # installs to ~/.local, starts the notch, connects the agents
 ```
 
 ### From source
