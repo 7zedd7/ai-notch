@@ -1,0 +1,23 @@
+_next_steps() {
+  cat <<'MSG'
+==> ai-notch: run these once as your own user (not root):
+      systemctl --user enable --now app-ainotch.service
+      ai-notch install-hooks
+    then restart running Claude Code / Grok Build / Antigravity sessions.
+    If you used the old ~/.local install, remove it first so it doesn't shadow
+    the package: rm ~/.local/bin/ai-notch ~/.config/systemd/user/app-ainotch.service
+MSG
+}
+
+post_install() {
+  _next_steps
+}
+
+post_upgrade() {
+  echo "==> ai-notch: restart it to use the new version: systemctl --user restart app-ainotch.service"
+}
+
+pre_remove() {
+  echo "==> ai-notch: the agent hooks stay in place; restore the *.ai-notch-bak.* backup next to"
+  echo "    ~/.claude/settings.json, ~/.cursor/hooks.json and ~/.gemini/config/hooks.json to remove them."
+}

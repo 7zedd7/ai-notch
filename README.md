@@ -37,6 +37,25 @@ When Claude finishes, it hops once with a green ring; on an error it shakes and 
 
 ## Install
 
+### Arch Linux package (recommended on Arch)
+
+Installs ai-notch system-wide like any other app: launcher entry, icon and systemd user unit, and `pacman -R ai-notch` removes it cleanly.
+
+```bash
+git clone https://github.com/7zedd7/ai-notch.git
+cd ai-notch/packaging/arch
+makepkg -si                     # builds from the release source, runs the tests, installs with pacman
+```
+
+Then, once, as your own user:
+
+```bash
+systemctl --user enable --now app-ainotch.service   # start the notch now and at every login
+ai-notch install-hooks                              # connect Claude Code, Grok Build / Cursor and Antigravity
+```
+
+If you installed an earlier copy into `~/.local`, remove it first (`rm ~/.local/bin/ai-notch ~/.config/systemd/user/app-ainotch.service`) so it doesn't shadow the package.
+
 ### Prebuilt binary (x86_64)
 
 Needs `gtk4` and `gtk4-layer-shell` (above) and glibc 2.39 or newer (Arch, Fedora 40+, Ubuntu 24.04+).
@@ -110,7 +129,8 @@ Events are newline-delimited JSON on `/run/user/$UID/ai-notch.sock`:
 ## Uninstall
 
 ```bash
-make uninstall
+sudo pacman -R ai-notch         # Arch package
+make uninstall                  # from-source / prebuilt install in ~/.local
 ```
 
 Hooks are left in place; restore the `*.ai-notch-bak.*` backup next to each settings file to remove them.
