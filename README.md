@@ -6,9 +6,11 @@ A small "dynamic island" for **Windows 11** and **Linux (KDE Plasma 6 on Wayland
 
 **[Download for Windows](https://github.com/7zedd7/ai-notch/releases/latest/download/ai-notch.exe)** · [Arch Linux](#arch-linux) · [other Linux](#other-distros-x86_64) · [all files](https://github.com/7zedd7/ai-notch/releases/latest)
 
-### Watch the tutorial (1½ minutes)
+### Tutorial (1½ minutes)
 
-<p align="center"><a href="https://github.com/7zedd7/ai-notch/blob/main/assets/tutorial.mp4"><img src="assets/tutorial.jpg" alt="Play the video tutorial: what the icons mean, the drawer, dragging, the menu and themes, and how to install" width="560"></a></p>
+<p align="center"><a href="https://cdn.jsdelivr.net/gh/7zedd7/ai-notch@v0.1.3/assets/tutorial.mp4"><img src="assets/tutorial.webp" alt="Video tutorial: what the icons mean, the drawer, dragging, the menu and themes, and how to install" width="800"></a></p>
+
+<p align="center"><a href="https://cdn.jsdelivr.net/gh/7zedd7/ai-notch@v0.1.3/assets/tutorial.mp4">Open it as a video</a>, to pause it or go back.</p>
 
 - **Compact pill:** one animated icon per agent that is open. It moves while its agent works, calls for you when it needs your approval, and holds still when idle.
 - **Status dots that wait for you:** green = finished, red = error. They stay until you've seen them (open and close the drawer, or send that agent a new prompt), so nothing is missed while you were on another tab.
