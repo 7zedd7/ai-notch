@@ -51,6 +51,29 @@ pub fn watch_exit(pid: u32, f: impl FnOnce() + 'static) -> bool {
     true
 }
 
+/// A process as /proc tells about it.
+pub struct Process {
+    pub name: String,
+    pub parent: u32,
+    pub in_terminal: bool,
+}
+
+pub fn process(pid: u32) -> Option<Process> {
+    parse_stat(&String::from_utf8_lossy(&std::fs::read(format!("/proc/{pid}/stat")).ok()?))
+}
+
+/// `pid (name) state parent group session terminal …`, where the name can hold anything, brackets too.
+fn parse_stat(stat: &str) -> Option<Process> {
+    let (name, rest) = stat.split_once('(')?.1.rsplit_once(')')?;
+    let fields: Vec<_> = rest.split_whitespace().collect();
+    Some(Process { name: name.into(), parent: fields.get(1)?.parse().ok()?, in_terminal: *fields.get(4)? != "0" })
+}
+
+/// Who runs this hook. Hooks are installed as `exec ai-notch hook ...`, so that is the agent itself.
+pub fn caller() -> Option<u32> {
+    Some(std::os::unix::process::parent_id())
+}
+
 const LOCKS: [&str; 2] = ["SingletonLock", "code.lock"];
 
 /// The app's pid: `SingletonLock` -> `arch-17338`, or `code.lock` containing `17338`.
@@ -67,6 +90,12 @@ fn config_home() -> Option<PathBuf> {
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
+}
+
+/// The pid of `agent`'s desktop app, if it is running.
+pub fn app_pid(agent: Agent) -> Option<u32> {
+    let home = config_home()?;
+    APPS.iter().filter(|(_, a)| *a == agent).find_map(|(dir, _)| lock_pid(&home.join(dir)))
 }
 
 /// Watches the installed apps and reports `(agent, open)` on every change (and once at start).
@@ -127,6 +156,15 @@ mod tests {
     fn exit_watch_rejects_dead_pid() {
         assert!(!watch_exit(u32::MAX, || {}));
         assert!(!watch_exit(0x3fff_fff0, || {})); // above pid_max
+    }
+
+    #[test]
+    fn reads_what_proc_says_about_a_process() {
+        let look = |stat| parse_stat(stat).map(|p| (p.name, p.parent, p.in_terminal));
+        assert_eq!(look("7 (codex) S 900 7 7 0 -1 4194560"), Some(("codex".into(), 900, false)));
+        assert_eq!(look("8 (a) S 1 (b) R 31 8 8 34819 8 4194304"), Some(("a) S 1 (b".into(), 31, true)));
+        assert_eq!(look("9 (cut off"), None);
+        assert_eq!(process(std::process::id()).unwrap().parent, std::os::unix::process::parent_id());
     }
 
     #[test]

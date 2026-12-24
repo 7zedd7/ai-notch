@@ -1,0 +1,9 @@
+{
+    "KPlugin": {
+        "Category": "Appearance",
+        "Description": "Liquid glass behind ai-notch, which switches it on and off itself",
+        "EnabledByDefault": false,
+        "License": "MIT",
+        "Name": "ai-notch Glass"
+    }
+}

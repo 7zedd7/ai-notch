@@ -1,5 +1,4 @@
 use std::io::Write;
-use std::os::unix::net::UnixStream;
 use std::process::ExitCode;
 use std::sync::mpsc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -51,11 +50,32 @@ pub fn send(ev: &Event) {
     // worker and we stop waiting after 50ms; exiting kills a stuck worker.
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
-        let res = UnixStream::connect(crate::socket_path()).and_then(|mut s| {
-            s.set_write_timeout(Some(TIMEOUT))?;
-            s.write_all(line.as_bytes())
-        });
-        let _ = tx.send(res);
+        let _ = tx.send(deliver(line.as_bytes()));
     });
     let _ = rx.recv_timeout(TIMEOUT);
+}
+
+#[cfg(unix)]
+fn deliver(line: &[u8]) -> std::io::Result<()> {
+    let mut socket = std::os::unix::net::UnixStream::connect(crate::socket_path())?;
+    socket.set_write_timeout(Some(TIMEOUT))?;
+    socket.write_all(line)
+}
+
+#[cfg(windows)]
+fn deliver(line: &[u8]) -> std::io::Result<()> {
+    use std::os::windows::{ffi::OsStrExt, fs::OpenOptionsExt};
+    use windows_sys::Win32::{Foundation::ERROR_PIPE_BUSY, Storage::FileSystem::SECURITY_IDENTIFICATION, System::Pipes::WaitNamedPipeW};
+    let path = crate::socket_path();
+    let name: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+    loop {
+        // whoever is at the other end may ask who we are, but not act as us
+        match std::fs::OpenOptions::new().write(true).security_qos_flags(SECURITY_IDENTIFICATION).open(&path) {
+            Err(e) if e.raw_os_error() == Some(ERROR_PIPE_BUSY as i32) => {
+                // SAFETY: `name` ends with a zero and outlives the call.
+                unsafe { WaitNamedPipeW(name.as_ptr(), TIMEOUT.as_millis() as u32) };
+            }
+            pipe => return pipe?.write_all(line),
+        }
+    }
 }

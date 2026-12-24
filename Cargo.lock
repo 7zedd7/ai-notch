@@ -6,6 +6,7 @@ version = 4
 name = "ai-notch"
 version = "0.1.2"
 dependencies = [
+ "cairo-rs",
  "clap",
  "gtk4",
  "gtk4-layer-shell",
@@ -13,6 +14,7 @@ dependencies = [
  "serde",
  "serde_json",
  "toml",
+ "windows-sys",
 ]
 
 [[package]]

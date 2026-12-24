@@ -2,15 +2,15 @@
 //! Pure functions of (what, time): no timers or state here.
 use std::f64::consts::{PI, TAU};
 
-use gtk::cairo::{Context, LineCap, LineJoin};
+use cairo::{Context, LineCap, LineJoin};
 
 use crate::state::{Agent, Op};
 
-type Rgb = (f64, f64, f64);
+pub type Rgb = (f64, f64, f64);
 
-const AMBER: Rgb = (0.961, 0.647, 0.141);
-const RED: Rgb = (0.941, 0.322, 0.322);
-const GREEN: Rgb = (0.243, 0.812, 0.557);
+pub const AMBER: Rgb = (0.961, 0.647, 0.141);
+pub const RED: Rgb = (0.941, 0.322, 0.322);
+pub const GREEN: Rgb = (0.243, 0.812, 0.557);
 const GREY: Rgb = (0.42, 0.42, 0.459);
 // Per-category accents, after CodeIsland's tool palette.
 const EDIT_BLUE: Rgb = (0.50, 0.70, 1.00);

@@ -9,7 +9,8 @@ install -Dm644 ainotch.desktop "$HOME/.local/share/applications/ainotch.desktop"
 install -Dm644 ainotch.svg "$HOME/.local/share/icons/hicolor/scalable/apps/ainotch.svg"
 systemctl --user daemon-reload
 systemctl --user try-restart app-ainotch.service  # an upgrade: the running notch picks up the new binary
-"$HOME/.local/bin/ai-notch"  # same as opening it from the app menu: connect agents, start at login, start now
+"$HOME/.local/bin/ai-notch"  # same as opening it from the app menu: connect the agents and start
 echo
-echo "Done. AI Notch is in your app menu and starts at every login."
-echo "Restart running Claude Code / Grok Build / Antigravity sessions to load the hooks."
+echo "Done. AI Notch is running and in your app menu."
+echo "Drag the notch to any side of the screen; right-click it for more options, and to quit."
+echo "Restart running agent sessions to load the hooks. Codex asks you once whether to trust its hook."

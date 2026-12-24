@@ -25,6 +25,18 @@ impl Agent {
             Agent::Custom => "Agent",
         }
     }
+
+    /// The name of its command-line program.
+    #[cfg_attr(windows, allow(dead_code))]
+    pub fn command(self) -> &'static str {
+        match self {
+            Agent::Claude => "claude",
+            Agent::Codex => "codex",
+            Agent::Cursor => "grok",
+            Agent::Antigravity => "agy",
+            Agent::Custom => "",
+        }
+    }
 }
 
 /// What the agent is doing, derived from state + tool name; drives the indicator animation.
@@ -65,8 +77,8 @@ pub fn classify_tool(tool: &str) -> Op {
     }
 }
 
-/// How long a fresh `done` keeps its checkmark flash animating.
-pub const DONE_FLASH: Duration = Duration::from_millis(700);
+/// How long the icon of a fresh `done` / `error` keeps moving.
+pub const DONE_FLASH: Duration = Duration::from_millis(1200);
 
 /// An active session with no pid to check and no event for this long is presumed dead.
 pub const STALE_AFTER: Duration = Duration::from_secs(30 * 60);
@@ -101,6 +113,7 @@ impl State {
         matches!(self, State::Thinking | State::ToolRunning | State::NeedsApproval)
     }
 
+    #[cfg_attr(windows, allow(dead_code))]
     pub fn css(self) -> &'static str {
         match self {
             State::Idle => "idle",
@@ -170,6 +183,11 @@ pub struct AgentSession {
 }
 
 impl AgentSession {
+    /// The name of the project folder it works in.
+    pub fn folder(&self) -> Option<&str> {
+        self.cwd.as_deref()?.rsplit(|c| c == '/' || cfg!(windows) && c == '\\').find(|p| !p.is_empty())
+    }
+
     pub fn elapsed(&self, now: Instant) -> Duration {
         self.turn_end.unwrap_or(now).saturating_duration_since(self.turn_start)
     }
@@ -201,9 +219,11 @@ pub struct Store {
 }
 
 impl Store {
-    pub fn apply(&mut self, ev: Event, now: Instant) {
+    /// Returns true if the session needs the user now and did not before.
+    pub fn apply(&mut self, ev: Event, now: Instant) -> bool {
         self.seq += 1;
         let prev = self.sessions.remove(&ev.session_id);
+        let asks = ev.state == State::NeedsApproval && prev.as_ref().is_none_or(|p| p.state != ev.state);
         let working = ev.state.is_working();
         let (turn_start, turn_end) = match &prev {
             Some(p) if p.state.is_working() => (p.turn_start, (!working).then_some(now)),
@@ -225,6 +245,7 @@ impl Store {
             session_id: ev.session_id,
         };
         self.sessions.insert(s.session_id.clone(), s);
+        asks
     }
 
     /// The user has seen the results: every sticky `done` -> `idle`. Returns true if any changed.
@@ -310,7 +331,7 @@ mod tests {
 
     impl Store {
         fn apply_now(&mut self, e: Event) {
-            self.apply(e, Instant::now())
+            self.apply(e, Instant::now());
         }
     }
 
@@ -325,9 +346,18 @@ mod tests {
         assert!(s.animating(at(3000)));
         s.apply(ev("a", State::Done), at(4000));
         assert_eq!(s.sessions["a"].elapsed(at(9000)), Duration::from_secs(4));
-        assert!(s.animating(at(4100)) && !s.animating(at(5000)));
+        assert!(s.animating(at(4100)) && !s.animating(at(5500)));
         s.apply(ev("a", State::Thinking), at(10_000)); // new turn
         assert_eq!(s.sessions["a"].elapsed(at(11_000)), Duration::from_secs(1));
+    }
+
+    #[test]
+    fn tells_when_a_session_starts_to_need_you() {
+        use State::*;
+        let (mut s, now) = (Store::default(), Instant::now());
+        let asks = [Thinking, NeedsApproval, NeedsApproval, Thinking, NeedsApproval, Done].map(|state| s.apply(ev("a", state), now));
+        assert_eq!(asks, [false, true, false, false, true, false]);
+        assert!(s.apply(ev("b", NeedsApproval), now), "another session has a question of its own");
     }
 
     #[test]

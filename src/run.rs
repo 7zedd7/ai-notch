@@ -1,6 +1,5 @@
 //! `ai-notch run --agent X -- cmd...`: reports `thinking` while cmd runs, then `done` or `error`.
-use std::os::unix::process::ExitStatusExt;
-use std::process::{Command, ExitCode};
+use std::process::{Command, ExitCode, ExitStatus};
 
 use crate::emit::{now_secs, send};
 use crate::state::{Agent, Event, State};
@@ -17,7 +16,24 @@ pub struct RunArgs {
     command: Vec<String>,
 }
 
+#[cfg(unix)]
 extern "C" fn ignore(_: libc::c_int) {}
+
+#[cfg(windows)]
+unsafe extern "system" fn ignore(_: u32) -> windows_sys::core::BOOL {
+    1
+}
+
+#[cfg(unix)]
+fn code(status: ExitStatus) -> i32 {
+    use std::os::unix::process::ExitStatusExt;
+    status.code().unwrap_or_else(|| 128 + status.signal().unwrap_or(0))
+}
+
+#[cfg(windows)]
+fn code(status: ExitStatus) -> i32 {
+    status.code().unwrap_or(1)
+}
 
 pub fn run(a: RunArgs) -> ExitCode {
     let pid = std::process::id();
@@ -36,9 +52,17 @@ pub fn run(a: RunArgs) -> ExitCode {
     // Ctrl+C reaches the whole foreground group: let the child decide, and stay alive to
     // report the outcome. A handler (unlike SIG_IGN) is reset to default for the child on exec.
     // SAFETY: `ignore` is async-signal-safe (does nothing).
-    unsafe { libc::signal(libc::SIGINT, ignore as *const () as libc::sighandler_t) };
+    #[cfg(unix)]
+    unsafe {
+        libc::signal(libc::SIGINT, ignore as *const () as libc::sighandler_t)
+    };
+    // SAFETY: `ignore` lives as long as the process. Only "ignore all" would reach the child, a handler does not.
+    #[cfg(windows)]
+    unsafe {
+        windows_sys::Win32::System::Console::SetConsoleCtrlHandler(Some(ignore), 1)
+    };
     let code = match Command::new(program).args(&a.command[1..]).status() {
-        Ok(st) => st.code().unwrap_or_else(|| 128 + st.signal().unwrap_or(0)),
+        Ok(status) => code(status),
         Err(e) => {
             eprintln!("ai-notch run: cannot start {}: {e}", program.display());
             127
@@ -47,5 +71,5 @@ pub fn run(a: RunArgs) -> ExitCode {
     ev.state = if code == 0 { State::Done } else { State::Error };
     ev.timestamp = now_secs();
     send(&ev);
-    ExitCode::from(code.clamp(0, 255) as u8)
+    ExitCode::from(if (0..=255).contains(&code) { code as u8 } else { 255 })
 }
