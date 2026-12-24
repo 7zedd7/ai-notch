@@ -1,6 +1,6 @@
 [package]
 name = "ai-notch"
-version = "0.1.2"
+version = "0.1.3"
 license = "MIT"
 description = "A small notch that shows what your AI coding agents are doing, for KDE Plasma 6 (Wayland) and Windows 11"
 repository = "https://github.com/7zedd7/ai-notch"
