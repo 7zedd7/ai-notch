@@ -1041,7 +1041,7 @@ mod tests {
                 let _ = cr.show_text(text);
             };
             centered(cr, "ai-notch", 370.0, 96.0, true, (0.95, 0.95, 0.97));
-            centered(cr, "A dynamic island for your AI coding agents on KDE Plasma 6 Wayland", 440.0, 32.0, false, (0.72, 0.72, 0.77));
+            centered(cr, "A dynamic island for your AI coding agents, on Windows and Linux", 440.0, 32.0, false, (0.72, 0.72, 0.77));
             centered(cr, "Claude Code  ·  ChatGPT / Codex  ·  Grok Build  ·  Antigravity", 510.0, 26.0, false, (0.50, 0.50, 0.56));
         });
         eprintln!("wrote frames to {}", dir.display());

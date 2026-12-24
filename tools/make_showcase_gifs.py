@@ -23,6 +23,6 @@ for raw in sorted(src.glob("*.raw")):
         frames[0].save(out, optimize=True)
         print(out, f"{out.stat().st_size // 1024} KB")
         continue
-    out = dst / f"showcase-{name}.gif"
+    out = dst / f"{name}.gif"
     gif[0].save(out, save_all=True, append_images=gif[1:], duration=50, loop=0, optimize=True, disposal=1)
     print(out, f"{out.stat().st_size // 1024} KB")

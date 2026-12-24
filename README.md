@@ -2,7 +2,7 @@
 
 A small "dynamic island" for **Windows 11** and **Linux (KDE Plasma 6 on Wayland)** that shows what your AI coding agents are doing — **Claude Code, ChatGPT / Codex, Grok Build (Cursor) and Antigravity** — on the edge of your screen: top, bottom, left or right.
 
-<p align="center"><img src="assets/showcase-notch.gif" alt="The notch: four agents working, two asking for approval, then results arriving as green and red dots" width="560"></p>
+<p align="center"><img src="assets/notch.gif" alt="The notch: four agents working, two asking for approval, then results arriving as green and red dots" width="560"></p>
 
 **[Download for Windows](https://github.com/7zedd7/ai-notch/releases/latest/download/ai-notch.exe)** · [Arch Linux](#arch-linux) · [other Linux](#other-distros-x86_64) · [all files](https://github.com/7zedd7/ai-notch/releases/latest)
 
@@ -20,7 +20,7 @@ A small "dynamic island" for **Windows 11** and **Linux (KDE Plasma 6 on Wayland
 - **Never in the way:** above normal windows but hidden under full-screen films and games (unless you want it there too), doesn't reserve screen space, never takes keyboard focus, and clicks next to the pill go straight through.
 - **Cheap:** it waits for events instead of looking around all the time. 0% CPU while all agents are idle; animations only run while something is happening. (On Windows, the two glass themes look at what is behind them twice a second, about 0.25% of one core.)
 
-<p align="center"><img src="assets/showcase-icons.gif" alt="Every agent icon working, asking for approval, done, failed and idle" width="650"></p>
+<p align="center"><img src="assets/icons.gif" alt="Every agent icon working, asking for approval, done, failed and idle" width="650"></p>
 
 | Icon | Agent | Working | Needs approval | Idle |
 |---|---|---|---|---|
